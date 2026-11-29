@@ -27,6 +27,21 @@ function createJsonFetch() {
 }
 
 describe('PHPSandbox', () => {
+  it('resolves a product workspace to its compute sandbox through the platform API', async () => {
+    const project = { id: '4d463d96-3d50-41c6-8b4c-4dc565ccb201', title: 'Course', sandboxId: 'sandbox-1' };
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+      const request = new Request(input);
+      expect(request.url).toBe(`https://api.example.test/v1/platform/projects/${project.id}`);
+      expect(request.method).toBe('GET');
+      expect(request.headers.get('authorization')).toBe('Bearer hfp_example');
+      return Response.json({ data: project });
+    });
+    const client = PHPSandbox.rest('hfp_example', 'https://api.example.test/v1', { fetch });
+
+    await expect(client.projects.get(project.id)).resolves.toEqual(project);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('handles redirects manually for authenticated requests', async () => {
     const requests: Request[] = [];
     const fetch = vi.fn(async (request: Request) => {
