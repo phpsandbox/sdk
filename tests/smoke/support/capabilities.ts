@@ -1,6 +1,7 @@
 export const capabilityIds = [
   'sdk.contracts',
   'customers.contracts',
+  'projects.contracts',
   'app.contracts',
   'payments.contracts',
   'payments.provider',
@@ -102,6 +103,12 @@ export const capabilities: Record<CapabilityId, Capability> = {
     ['core'],
     'unit',
     'tests/unit/customers.spec.ts'
+  ),
+  'projects.contracts': covered(
+    'Resolve a product workspace to its compute sandbox',
+    ['core'],
+    'unit',
+    'tests/unit/client.spec.ts'
   ),
   'payments.contracts': covered(
     'Managed payment HTTP contracts and signed purchase event verification',

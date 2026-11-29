@@ -56,6 +56,37 @@ describe('Customers', () => {
     await expect(client.customers.runtime.get('customer-1')).rejects.toThrow();
   });
 
+  it('preserves application-defined journey kinds on journeys and messages', async () => {
+    const kind = 'lesson_completed';
+    const journey = {
+      kind,
+      enabled: true,
+      subject: 'Course progress',
+      body: 'Continue your course',
+      delayMinutes: 15,
+      activationEvent: 'lesson.completed',
+    };
+    const message = {
+      id: 'message-1',
+      customerId: customer.id,
+      recipient: customer.email,
+      subject: journey.subject,
+      body: journey.body,
+      status: 'sent',
+      error: null,
+      journeyKind: kind,
+      createdAt: null,
+    };
+    const result = { space: null, customers: [customer], journeys: [journey], messages: [message], total: 1 };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ data: result }))
+    );
+    const client = PHPSandbox.rest('hfp_example', 'https://api.example.test/v1');
+
+    await expect(client.customers.forProject('sdk-only').list()).resolves.toEqual(result);
+  });
+
   it('records activity using the supplied stable event identity', async () => {
     const fetch = vi.fn(async (request: Request) => {
       expect(request.url).toBe('https://api.example.test/v1/platform/customers/runtime/customer-1/events');

@@ -27,8 +27,10 @@ import { IntegrationApi, SandboxIntegrationApi } from './integrations/index.js';
 import { authenticatedRequest } from './http.js';
 import { PaymentsApi } from './payments.js';
 import { CustomersApi } from './customers.js';
+import { ProjectsApi } from './projects.js';
 export * from './customers.js';
 export * from './payments.js';
+export { ProjectsApi, type ProjectData } from './projects.js';
 
 export type { Disposable } from './types.js';
 export { LspConnection } from './lsp.js';
@@ -556,6 +558,7 @@ function normalizeApiBaseUrl(url: string): string {
 
 class ClientImplementation {
   public readonly notebook: NotebookApi;
+  public readonly projects: ProjectsApi;
   public readonly publications: PublicationApi;
   public readonly servers: ServerApi;
   public readonly integrations: IntegrationApi;
@@ -583,6 +586,7 @@ class ClientImplementation {
   ) {
     this.publications = new PublicationApi(this);
     this.notebook = new NotebookApi(this);
+    this.projects = new ProjectsApi(this);
     this.servers = new ServerApi(this);
     this.integrations = new IntegrationApi(this);
     this.payments = new PaymentsApi(this);
@@ -768,6 +772,7 @@ export type Client = ClientImplementation;
 
 export class PHPSandbox {
   public readonly notebook: NotebookApi;
+  public readonly projects: ProjectsApi;
   public readonly publications: PublicationApi;
   public readonly servers: ServerApi;
   public readonly integrations: IntegrationApi;
@@ -777,6 +782,7 @@ export class PHPSandbox {
 
   private constructor(private readonly client: ClientImplementation) {
     this.notebook = client.notebook;
+    this.projects = client.projects;
     this.publications = client.publications;
     this.servers = client.servers;
     this.integrations = client.integrations;

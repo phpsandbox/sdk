@@ -96,8 +96,9 @@ const journeyInputSchema = z.object({
   activationEvent: z.string(),
 });
 export type CustomerJourneyInput = z.infer<typeof journeyInputSchema>;
+const journeyKindSchema = z.string().min(1).max(100);
 const journeySchema = journeyInputSchema.extend({
-  kind: z.enum(['welcome', 'setup', 'purchase', 'credit_limit']),
+  kind: journeyKindSchema,
   version: z.number().int().optional(),
   startsAt: z.string().nullable().optional(),
   draft: journeyInputSchema.nullable().optional(),
@@ -114,7 +115,7 @@ const messageSchema = z.object({
   dueAt: z.string().nullable().optional(),
   attemptedAt: z.string().nullable().optional(),
   receivedAt: z.string().nullable().optional(),
-  journeyKind: z.enum(['welcome', 'setup', 'purchase', 'credit_limit']).nullable().optional(),
+  journeyKind: journeyKindSchema.nullable().optional(),
   journeyVersion: z.number().int().nullable().optional(),
   category: z.enum(['marketing', 'service']).optional(),
   from: z.string().nullable().optional(),
