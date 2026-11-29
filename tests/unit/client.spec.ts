@@ -42,6 +42,22 @@ describe('PHPSandbox', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('creates a workspace with the caller’s stable project ID', async () => {
+    const input = { projectId: '4d463d96-3d50-41c6-8b4c-4dc565ccb201', title: 'Course' };
+    const project = { id: input.projectId, title: input.title, sandboxId: 'sandbox-1' };
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+      const request = new Request(input);
+      expect(request.url).toBe('https://api.example.test/v1/platform/projects');
+      expect(request.method).toBe('POST');
+      expect(await request.json()).toEqual({ projectId: project.id, title: project.title });
+      return Response.json({ data: project }, { status: 201 });
+    });
+    const client = PHPSandbox.rest('hfp_example', 'https://api.example.test/v1', { fetch });
+
+    await expect(client.projects.create(input)).resolves.toEqual(project);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('handles redirects manually for authenticated requests', async () => {
     const requests: Request[] = [];
     const fetch = vi.fn(async (request: Request) => {
