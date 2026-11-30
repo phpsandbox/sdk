@@ -61,8 +61,7 @@ export const customerSchema = z.object({
   name: z.string().nullable(),
   source: z.string().nullable(),
   marketingSubscribed: z.boolean(),
-  communicationBasis: z.enum(['unknown', 'legacy_account', 'explicit_opt_in', 'unsubscribed']).optional(),
-  legacyPolicy: z.string().nullable().optional(),
+  communicationBasis: z.enum(['unknown', 'explicit_opt_in', 'unsubscribed']).catch('unknown').optional(),
   joinedAt: z.string().nullable().optional(),
   importedAt: z.string().nullable().optional(),
   lastActiveAt: z.string().nullable().optional(),
@@ -151,8 +150,6 @@ export interface IdentifyCustomerInput {
   lastActiveAt?: string;
   /** Historical synchronization never enrolls signup journeys. */
   historical?: boolean;
-  /** Explicit eligibility policy for accounts with unknown preferences; this does not record consent. */
-  legacyPolicy?: string;
   /** Import known suppressions. Identification can never clear an existing suppression. */
   suppressionReason?: string;
   /** Preserve a known unsubscribe atomically during account identification. Never clears an unsubscribe. */
