@@ -115,26 +115,28 @@ describe('Application customer synchronization', () => {
     activatedAt: null,
   };
 
-  it('preserves historical metadata and a separate legacy policy through the supported app client', async () => {
+  it('preserves historical metadata and hides legacy-only eligibility from app clients', async () => {
     const input = {
       externalId: 'app-user-1',
       email: 'alex@example.test',
       historical: true,
       joinedAt: '2020-01-01T00:00:00Z',
-      legacyPolicy: 'existing-accounts-v1',
     };
+    const legacyPolicy = 'existing-accounts-v1';
+    const olderInput = { ...input, legacyPolicy };
     const fetch = vi.fn(async (request: Request) => {
       expect(request.headers.get('authorization')).toBe(`Bearer ${token}`);
       expect(request.url).toBe('https://api.example.test/v1/platform/customers/runtime/identify');
       expect(await request.json()).toEqual(input);
-      return Response.json({ data: { ...customer, communicationBasis: 'legacy_account', legacyPolicy: 'existing-accounts-v1' } });
+      return Response.json({ data: { ...customer, communicationBasis: 'legacy_account', legacyPolicy } });
     });
     vi.stubGlobal('fetch', fetch);
     const app = PHPSandbox.app({ mode: 'test', env: environment });
 
-    const result = await app.customers.identify(input);
+    const result = await app.customers.identify(olderInput);
 
-    expect(result.communicationBasis).toBe('legacy_account');
+    expect(result.communicationBasis).toBe('unknown');
+    expect(result).not.toHaveProperty('legacyPolicy');
     expect(result.marketingSubscribed).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(1);
   });

@@ -61,8 +61,10 @@ export const customerSchema = z.object({
   name: z.string().nullable(),
   source: z.string().nullable(),
   marketingSubscribed: z.boolean(),
-  communicationBasis: z.enum(['unknown', 'legacy_account', 'explicit_opt_in', 'unsubscribed']).optional(),
-  legacyPolicy: z.string().nullable().optional(),
+  communicationBasis: z.preprocess(
+    (value) => (value === 'legacy_account' ? 'unknown' : value),
+    z.enum(['unknown', 'explicit_opt_in', 'unsubscribed']).optional()
+  ),
   joinedAt: z.string().nullable().optional(),
   importedAt: z.string().nullable().optional(),
   lastActiveAt: z.string().nullable().optional(),
@@ -151,8 +153,6 @@ export interface IdentifyCustomerInput {
   lastActiveAt?: string;
   /** Historical synchronization never enrolls signup journeys. */
   historical?: boolean;
-  /** Explicit eligibility policy for accounts with unknown preferences; this does not record consent. */
-  legacyPolicy?: string;
   /** Import known suppressions. Identification can never clear an existing suppression. */
   suppressionReason?: string;
   /** Preserve a known unsubscribe atomically during account identification. Never clears an unsubscribe. */
@@ -263,7 +263,21 @@ export class CustomerRuntime {
   }
 
   public async identify(input: IdentifyCustomerInput): Promise<CustomerData> {
-    return customerSchema.parse((await this.client.post<unknown>('/platform/customers/runtime/identify', input)).data);
+    const payload: IdentifyCustomerInput = {
+      externalId: input.externalId,
+      email: input.email,
+      name: input.name,
+      source: input.source,
+      billingStatus: input.billingStatus,
+      joinedAt: input.joinedAt,
+      lastActiveAt: input.lastActiveAt,
+      historical: input.historical,
+      suppressionReason: input.suppressionReason,
+      unsubscribed: input.unsubscribed,
+      unsubscribedAt: input.unsubscribedAt,
+    };
+
+    return customerSchema.parse((await this.client.post<unknown>('/platform/customers/runtime/identify', payload)).data);
   }
 
   public async linkIdentity(customerId: string, externalId: string): Promise<CustomerData> {
