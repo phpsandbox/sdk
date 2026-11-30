@@ -61,10 +61,7 @@ export const customerSchema = z.object({
   name: z.string().nullable(),
   source: z.string().nullable(),
   marketingSubscribed: z.boolean(),
-  communicationBasis: z.preprocess(
-    (value) => (value === 'legacy_account' ? 'unknown' : value),
-    z.enum(['unknown', 'explicit_opt_in', 'unsubscribed']).optional()
-  ),
+  communicationBasis: z.enum(['unknown', 'explicit_opt_in', 'unsubscribed']).catch('unknown').optional(),
   joinedAt: z.string().nullable().optional(),
   importedAt: z.string().nullable().optional(),
   lastActiveAt: z.string().nullable().optional(),

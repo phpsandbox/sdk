@@ -128,7 +128,7 @@ describe('Application customer synchronization', () => {
       expect(request.headers.get('authorization')).toBe(`Bearer ${token}`);
       expect(request.url).toBe('https://api.example.test/v1/platform/customers/runtime/identify');
       expect(await request.json()).toEqual(input);
-      return Response.json({ data: { ...customer, communicationBasis: 'legacy_account', legacyPolicy } });
+      return Response.json({ data: { ...customer, communicationBasis: 'server_only', legacyPolicy } });
     });
     vi.stubGlobal('fetch', fetch);
     const app = PHPSandbox.app({ mode: 'test', env: environment });
