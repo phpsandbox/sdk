@@ -260,21 +260,7 @@ export class CustomerRuntime {
   }
 
   public async identify(input: IdentifyCustomerInput): Promise<CustomerData> {
-    const payload: IdentifyCustomerInput = {
-      externalId: input.externalId,
-      email: input.email,
-      name: input.name,
-      source: input.source,
-      billingStatus: input.billingStatus,
-      joinedAt: input.joinedAt,
-      lastActiveAt: input.lastActiveAt,
-      historical: input.historical,
-      suppressionReason: input.suppressionReason,
-      unsubscribed: input.unsubscribed,
-      unsubscribedAt: input.unsubscribedAt,
-    };
-
-    return customerSchema.parse((await this.client.post<unknown>('/platform/customers/runtime/identify', payload)).data);
+    return customerSchema.parse((await this.client.post<unknown>('/platform/customers/runtime/identify', input)).data);
   }
 
   public async linkIdentity(customerId: string, externalId: string): Promise<CustomerData> {

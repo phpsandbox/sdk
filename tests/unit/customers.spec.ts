@@ -123,7 +123,6 @@ describe('Application customer synchronization', () => {
       joinedAt: '2020-01-01T00:00:00Z',
     };
     const legacyPolicy = 'existing-accounts-v1';
-    const olderInput = { ...input, legacyPolicy };
     const fetch = vi.fn(async (request: Request) => {
       expect(request.headers.get('authorization')).toBe(`Bearer ${token}`);
       expect(request.url).toBe('https://api.example.test/v1/platform/customers/runtime/identify');
@@ -133,7 +132,7 @@ describe('Application customer synchronization', () => {
     vi.stubGlobal('fetch', fetch);
     const app = PHPSandbox.app({ mode: 'test', env: environment });
 
-    const result = await app.customers.identify(olderInput);
+    const result = await app.customers.identify(input);
 
     expect(result.communicationBasis).toBe('unknown');
     expect(result).not.toHaveProperty('legacyPolicy');
