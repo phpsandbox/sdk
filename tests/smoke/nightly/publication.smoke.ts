@@ -84,8 +84,9 @@ describe.sequential('production publication provider contract', () => {
       );
 
       if (environment.provider === 'laravel-cloud') {
-        await refreshLaravelCloudSourceCredentials(fixture, environment);
+        const source = await refreshLaravelCloudSourceCredentials(fixture, environment);
         await updateLaravelCloudFixtureLock(fixture);
+        await diagnoseLaravelCloudSourceSync(fixture, environment, source);
         const existingIntegration = (
           await operation('list Laravel Cloud integrations', () => fixture!.client.integrations.list())
         ).find(({ provider }) => provider === 'laravel-cloud');
@@ -594,7 +595,7 @@ async function attachSmokeIntegration(fixture: ProjectFixture, integration: Inte
 async function refreshLaravelCloudSourceCredentials(
   fixture: ProjectFixture,
   environment: PublicationSmokeEnvironment
-): Promise<void> {
+): Promise<string> {
   const targets = await operation('read Laravel Cloud fixture Git targets', () => fixture.sandbox.git.targets.list());
   const target = targets.find(({ data }) => data.default);
   if (target?.data.provider !== 'github' || target.data.repository !== environment.repository) {
@@ -608,6 +609,26 @@ async function refreshLaravelCloudSourceCredentials(
     existing ? existing.update({ authorization }) : fixture.client.integrations.link({ provider: 'github', authorization })
   );
   await operation('attach GitHub integration to Laravel Cloud fixture', () => attachSmokeIntegration(fixture, integration));
+  return target.data.branch;
+}
+
+async function diagnoseLaravelCloudSourceSync(
+  fixture: ProjectFixture,
+  environment: PublicationSmokeEnvironment,
+  branch: string
+): Promise<void> {
+  const url = `https://github.com/${environment.repository}.git`;
+  const author = 'PHPSandbox SDK Smoke <sdk-smoke@phpsandbox.io>';
+  await operation('checkpoint Laravel Cloud fixture source', () =>
+    fixture.sandbox.git.checkpoint(author, 'Prepare SDK smoke fixture for publication', branch)
+  );
+  const diff = await operation('compare Laravel Cloud fixture to its remote branch', () =>
+    fixture.sandbox.git.diff({ url, token: environment.github.token, ref: branch, patch: false })
+  );
+  console.info('Laravel Cloud fixture source comparison', { status: diff.status, ahead: diff.ahead, behind: diff.behind });
+  await operation('synchronize Laravel Cloud fixture source', () =>
+    fixture.sandbox.invoke('git.sync', { url, token: environment.github.token, ref: branch, author, direction: 'push' })
+  );
 }
 
 async function updateLaravelCloudFixtureLock(fixture: ProjectFixture): Promise<void> {
