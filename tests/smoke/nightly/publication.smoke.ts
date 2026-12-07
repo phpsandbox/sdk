@@ -602,13 +602,23 @@ async function refreshLaravelCloudSourceCredentials(
     throw new Error('The Laravel Cloud fixture must already sync to the configured GitHub repository.');
   }
 
+  const bindings = await operation('read Laravel Cloud fixture integrations', () => fixture.sandbox.integrations.list());
+  const binding = bindings.find(({ integration }) => integration.provider === 'github');
   const integrations = await operation('list GitHub integrations', () => fixture.client.integrations.list());
   const authorization = { type: 'token' as const, token: environment.github.token };
-  const existing = integrations.find(({ provider }) => provider === 'github');
+  const existing =
+    integrations.find(({ id }) => id === binding?.integration.id) ?? integrations.find(({ provider }) => provider === 'github');
   const integration = await operation('refresh GitHub credentials for Laravel Cloud fixture', () =>
     existing ? existing.update({ authorization }) : fixture.client.integrations.link({ provider: 'github', authorization })
   );
-  await operation('attach GitHub integration to Laravel Cloud fixture', () => attachSmokeIntegration(fixture, integration));
+  if (binding) {
+    // Publishing supplies the Git credential. A sandbox network effect can override it with an older token.
+    await operation('refresh the Laravel Cloud fixture GitHub binding', () => binding.update({ integration, effects: [] }));
+  } else {
+    await operation('attach GitHub integration to Laravel Cloud fixture', () =>
+      fixture.sandbox.integrations.attach({ integration })
+    );
+  }
   return target.data.branch;
 }
 
