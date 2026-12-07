@@ -84,9 +84,8 @@ describe.sequential('production publication provider contract', () => {
       );
 
       if (environment.provider === 'laravel-cloud') {
-        const source = await refreshLaravelCloudSourceCredentials(fixture, environment);
+        await refreshLaravelCloudSourceCredentials(fixture, environment);
         await updateLaravelCloudFixtureLock(fixture);
-        await diagnoseLaravelCloudSourceSync(fixture, environment, source);
         const existingIntegration = (
           await operation('list Laravel Cloud integrations', () => fixture!.client.integrations.list())
         ).find(({ provider }) => provider === 'laravel-cloud');
@@ -595,7 +594,7 @@ async function attachSmokeIntegration(fixture: ProjectFixture, integration: Inte
 async function refreshLaravelCloudSourceCredentials(
   fixture: ProjectFixture,
   environment: PublicationSmokeEnvironment
-): Promise<string> {
+): Promise<void> {
   const targets = await operation('read Laravel Cloud fixture Git targets', () => fixture.sandbox.git.targets.list());
   const target = targets.find(({ data }) => data.default);
   if (target?.data.provider !== 'github' || target.data.repository !== environment.repository) {
@@ -619,46 +618,15 @@ async function refreshLaravelCloudSourceCredentials(
       fixture.sandbox.integrations.attach({ integration })
     );
   }
-  return target.data.branch;
-}
-
-async function diagnoseLaravelCloudSourceSync(
-  fixture: ProjectFixture,
-  environment: PublicationSmokeEnvironment,
-  branch: string
-): Promise<void> {
-  const url = `https://github.com/${environment.repository}.git`;
-  const author = 'PHPSandbox SDK Smoke <sdk-smoke@phpsandbox.io>';
-  await operation('checkpoint Laravel Cloud fixture source', () =>
-    fixture.sandbox.git.checkpoint(author, 'Prepare SDK smoke fixture for publication', branch)
-  );
-  const diff = await operation('compare Laravel Cloud fixture to its remote branch', () =>
-    fixture.sandbox.git.diff({ url, token: environment.github.token, ref: branch, patch: false })
-  );
-  console.info('Laravel Cloud fixture source comparison', { status: diff.status, ahead: diff.ahead, behind: diff.behind });
-  await operation('synchronize Laravel Cloud fixture source', () =>
-    fixture.sandbox.invoke('git.sync', { url, token: environment.github.token, ref: branch, author, direction: 'push' })
-  );
 }
 
 async function updateLaravelCloudFixtureLock(fixture: ProjectFixture): Promise<void> {
-  const compatibility = await operation('check Laravel Cloud fixture lock for PHP 8.6', () =>
-    fixture.sandbox.exec(['composer', 'prohibits', 'php', '8.6.0', '--locked', '--no-ansi'])
-  );
-  if (compatibility.exitCode === 0) {
-    return;
-  }
-  if (compatibility.exitCode !== 1 || !/nette\/(schema|utils)\s/.test(compatibility.stdout)) {
-    throw new Error(processResultDiagnostics(compatibility));
-  }
-
-  // Laravel Cloud builds with PHP 8.6. Update the two blocked fixture dependencies before reviewing the source.
   const result = await operation('update the Laravel Cloud fixture lock for PHP 8.6', () =>
     fixture.sandbox.exec([
       'composer',
       'update',
-      'nette/schema:1.4.0',
-      'nette/utils:4.1.6',
+      'laravel/framework:13.45.0',
+      'laravel/prompts:0.3.28',
       '--no-install',
       '--no-scripts',
       '--no-plugins',
