@@ -80,12 +80,15 @@ jobs:
         run: npm run smoke:nightly
 
   publications:
+    # Comprehensive smoke rotates the same GitHub integration used by Laravel Cloud.
+    needs: smoke
     if: >-
-      github.event_name == 'schedule' ||
+      !cancelled() &&
+      (github.event_name == 'schedule' ||
       inputs.target == 'all' ||
       inputs.target == 'cloudflare-containers' ||
       inputs.target == 'ssh-server' ||
-      inputs.target == 'laravel-cloud'
+      inputs.target == 'laravel-cloud')
     name: ${{ matrix.provider }} publication smoke
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -200,8 +203,9 @@ jobs:
         if: matrix.integration == 'feedback-widget'
         env:
           PHPSANDBOX_API_URL: https://api.phpsandbox.io/v1
-          PHPSANDBOX_SMOKE_REVIEWER_PASSWORD: ${{ secrets.PHPSANDBOX_SMOKE_REVIEWER_PASSWORD }}
-          PHPSANDBOX_SMOKE_REVIEWER_USERNAME: ${{ secrets.PHPSANDBOX_SMOKE_REVIEWER_USERNAME }}
+          PHPSANDBOX_SMOKE_REVIEWER_EMAIL: ${{ secrets.PHPSANDBOX_SMOKE_REVIEWER_EMAIL }}
+          PHPSANDBOX_SMOKE_REVIEWER_INBOX_URL: ${{ secrets.PHPSANDBOX_SMOKE_REVIEWER_INBOX_URL }}
+          PHPSANDBOX_SMOKE_REVIEWER_INBOX_TOKEN: ${{ secrets.PHPSANDBOX_SMOKE_REVIEWER_INBOX_TOKEN }}
           PHPSANDBOX_SMOKE_TOKEN: ${{ secrets.PHPSANDBOX_SMOKE_TOKEN }}
           PHPSANDBOX_SMOKE_TRANSPORT: http
           PHPSANDBOX_SMOKE_PROJECT_FIXTURE: feedback-widget

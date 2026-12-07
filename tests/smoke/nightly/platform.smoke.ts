@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import type { ProjectFixture } from '../support/resources.js';
 import { createProjectFixture, createTrackedNotebook, operation } from '../support/resources.js';
+import { consumePreviewCredential, fetchPreview } from '../support/preview.js';
 
 describe.sequential('production platform API contract', () => {
   let fixture: ProjectFixture | undefined;
@@ -103,10 +104,11 @@ describe.sequential('production platform API contract', () => {
       fixture!.sandbox.git.checkpoint(author, `Parent side ${fixture!.environment.runId}`, 'main')
     );
 
+    const credentials = await operation('issue Git clone credentials for the fork', () => tracked.notebook.git.credentials());
     const diff = await operation('diff fork against parent', () =>
       fixture!.sandbox.git.diff({
-        notebookId: tracked.notebook.data.id,
-        token: fixture!.environment.token,
+        url: credentials.url,
+        token: credentials.token,
         ref: 'main',
       })
     );
@@ -115,8 +117,8 @@ describe.sequential('production platform API contract', () => {
 
     const merge = await operation('merge conflicting fork', () =>
       fixture!.sandbox.git.merge({
-        notebookId: tracked.notebook.data.id,
-        token: fixture!.environment.token,
+        url: credentials.url,
+        token: credentials.token,
         ref: 'main',
         expectedBaseRef: diff.baseRef,
         author,
@@ -221,11 +223,7 @@ describe.sequential('production platform API contract', () => {
       })
     );
 
-    const blocked = await operation('request protected preview without session', () =>
-      fetch(targetUrl, {
-        redirect: 'manual',
-      })
-    );
+    const blocked = await operation('request protected preview without session', () => fetchPreview(targetUrl));
     expect(blocked.status).toBeGreaterThanOrEqual(300);
 
     const session = await operation('create preview session', () =>
@@ -233,8 +231,8 @@ describe.sequential('production platform API contract', () => {
         url: targetUrl,
       })
     );
-    const sessionResponse = await operation('request preview with session', () => consumePreviewCredential(session.url));
-    expect(sessionResponse.ok).toBe(true);
+    const sessionResponse = await operation('request preview with session', () => consumePreviewCredential(session.accessUrl));
+    expect(sessionResponse.status).toBe(200);
     await expect(sessionResponse.text()).resolves.toContain(marker);
 
     const handoff = await operation('create preview handoff', () =>
@@ -244,9 +242,12 @@ describe.sequential('production platform API contract', () => {
         url: targetUrl,
       })
     );
-    const handoffResponse = await operation('consume preview handoff', () => consumePreviewCredential(handoff.url));
-    expect(handoffResponse.ok).toBe(true);
+    const handoffResponse = await operation('consume preview handoff', () => consumePreviewCredential(handoff.accessUrl));
+    expect(handoffResponse.status).toBe(200);
     await expect(handoffResponse.text()).resolves.toContain(marker);
+    const replay = await operation('replay consumed preview handoff', () => fetchPreview(handoff.accessUrl));
+    expect(replay.status).toBe(303);
+    expect(replay.headers.getSetCookie()).toEqual([]);
 
     await fixture!.sandbox.preview.configure({ mode: 'public' });
     cleanup.complete();
@@ -302,23 +303,6 @@ function runtimePreviewUrl(fixture: ProjectFixture): string {
   }
 
   return initialized.data.previewUrl;
-}
-
-async function consumePreviewCredential(url: string): Promise<Response> {
-  const credential = await fetch(url, { redirect: 'manual' });
-  if (credential.ok) {
-    return credential;
-  }
-
-  const location = credential.headers.get('location');
-  const cookie = credential.headers.get('set-cookie')?.split(';', 1)[0];
-  if (location === null || cookie === undefined) {
-    return credential;
-  }
-
-  return fetch(new URL(location, url), {
-    headers: { Cookie: cookie },
-  });
 }
 
 function smtpScript(subject: string): string {

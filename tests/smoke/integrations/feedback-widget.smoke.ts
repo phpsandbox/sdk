@@ -1,8 +1,9 @@
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, errors, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { readFeedbackReviewerSmokeEnvironment, type FeedbackReviewerSmokeEnvironment } from '../support/environment.js';
 import type { ProjectFixture } from '../support/resources.js';
 import { createProjectFixture, operation } from '../support/resources.js';
+import { readReviewerLoginLink } from '../support/reviewer-inbox.js';
 
 describe.sequential('production feedback widget browser contract', () => {
   let fixture: ProjectFixture | undefined;
@@ -65,21 +66,22 @@ describe.sequential('production feedback widget browser contract', () => {
     const popupPromise = page!.context().waitForEvent('page');
     await page!.locator('.ps-signin').click();
     const popup = await popupPromise;
-    const authenticationEvents = observeAuthenticationFlow(popup);
     await expect(popup.evaluate(() => window.opener === null)).resolves.toBe(true);
-    const popupClosed = popup
-      .waitForEvent('close', { timeout: 30_000 })
-      .then(() => true)
-      .catch(() => false);
-    await authenticateReviewer(popup, reviewer, authenticationEvents);
-    await waitForAuthenticationPopup(popup, authenticationEvents, popupClosed);
-
+    await authenticateReviewer(popup, reviewer);
     const form = page!.locator('[data-ps-feedback-dialog] form');
     await form.waitFor({ state: 'visible' });
     await form.locator('select[name="type"]').selectOption('suggestion');
     await form.locator('textarea[name="message"]').fill(message);
-    await form.locator('button[type="submit"]').click();
-    await expect.poll(() => form.locator('.ps-status').innerText()).toBe('Sent. Thank you!');
+
+    const [submission] = await Promise.all([
+      page!.waitForResponse(
+        (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/_phpsandbox/feedback',
+        { timeout: 30_000 }
+      ),
+      form.getByRole('button', { name: 'Submit' }).click(),
+    ]);
+    expect(submission.status()).toBe(201);
+    await form.getByText('Sent. Thank you!', { exact: true }).waitFor({ state: 'visible', timeout: 5_000 });
 
     let feedbackId = '';
     await vi.waitFor(
@@ -117,129 +119,49 @@ describe.sequential('production feedback widget browser contract', () => {
         { timeout: 60_000 }
       )
       .toBe(0);
-  }, 180_000);
+  }, 300_000);
 });
 
-async function authenticateReviewer(
-  popup: Page,
-  reviewer: FeedbackReviewerSmokeEnvironment,
-  authenticationEvents: string[]
-): Promise<void> {
-  await popup.locator('#email-username-input').waitFor({ state: 'visible', timeout: 30_000 });
-  await popup.locator('#email-username-input').fill(reviewer.username);
-  await popup.locator('#login-password-input').fill(reviewer.password);
-  authenticationEvents.push(`before click ${await loginFormState(popup)}`);
-  await popup.locator('#loginBtn').click();
-}
-
-async function waitForAuthenticationPopup(
-  popup: Page,
-  authenticationEvents: string[],
-  popupClosed: Promise<boolean>
-): Promise<void> {
-  const closed = await popupClosed;
-  if (closed) {
-    return;
+async function authenticateReviewer(popup: Page, reviewer: FeedbackReviewerSmokeEnvironment): Promise<void> {
+  await popup.waitForURL(/^https:\/\/(phpsandbox\.io|helfer\.dev)\/login(?:\?|$)/, { timeout: 15_000 });
+  await popup.waitForFunction(
+    () => {
+      const app = document.getElementById('app');
+      return app !== null && '__vue_app__' in app;
+    },
+    undefined,
+    { timeout: 15_000 }
+  );
+  const login = new URL(popup.url());
+  await declineOptionalAnalytics(popup);
+  await popup.getByLabel('Email address').fill(reviewer.email);
+  const requestedAt = new Date();
+  await popup.getByRole('button', { name: 'Send sign-in link' }).click();
+  await popup.getByText('Login link sent to email.', { exact: true }).first().waitFor({ timeout: 15_000 });
+  const link = await readReviewerLoginLink(reviewer, requestedAt, login.origin);
+  try {
+    await popup.goto(link.href, { waitUntil: 'domcontentloaded' });
+  } catch {
+    throw new Error('Could not open the reviewer sign-in link.');
   }
 
-  const url = sanitizedUrl(popup.url());
-  const body = await popup
-    .locator('body')
-    .innerText()
-    .catch(() => 'unreadable response');
-  const sessionStatus = await popup.request.get('https://phpsandbox.io/api/user', { maxRedirects: 0 }).then(
-    (response) => response.status(),
-    () => 0
-  );
-  const cookieMetadata = (await popup.context().cookies('https://phpsandbox.io'))
-    .map(
-      (cookie) =>
-        `${cookie.name}[domain=${cookie.domain};path=${cookie.path};sameSite=${cookie.sameSite};secure=${cookie.secure}]`
-    )
-    .join(', ');
-  throw new Error(
-    `Feedback authentication popup remained open at ${url}; session probe HTTP ${sessionStatus}: ` +
-      `${body.replaceAll(/\s+/g, ' ').slice(0, 500)}; ` +
-      `events=${authenticationEvents.join(' | ')}; cookies=${cookieMetadata || 'none'}`
-  );
+  const authorize = popup.getByRole('button', { name: 'Authorize', exact: true });
+  await authorize.waitFor({ state: 'visible', timeout: 15_000 });
+  await Promise.all([popup.waitForEvent('close', { timeout: 30_000 }), authorize.click()]);
 }
 
-function observeAuthenticationFlow(popup: Page): string[] {
-  const events: string[] = [];
-
-  popup.on('request', (request) => {
-    const url = new URL(request.url());
-    if (isAuthenticationUrl(request.url()) || (url.hostname.endsWith('phpsandbox.io') && request.method() !== 'GET')) {
-      events.push(
-        `request ${request.method()} ${sanitizedUrl(request.url())} navigation=${request.isNavigationRequest()} resource=${request.resourceType()}`
-      );
+async function declineOptionalAnalytics(page: Page): Promise<void> {
+  const choices = page.getByRole('region', { name: 'Analytics choices' });
+  try {
+    await choices.waitFor({ state: 'visible', timeout: 5_000 });
+  } catch (error) {
+    if (error instanceof errors.TimeoutError) {
+      return;
     }
-  });
-  popup.on('response', (response) => {
-    if (isAuthenticationUrl(response.url())) {
-      const location = response.headers().location;
-      events.push(
-        `response ${response.status()} ${sanitizedUrl(response.url())}${location ? ` location=${sanitizedLocation(location)}` : ''}`
-      );
-    }
-  });
-  popup.on('framenavigated', (frame) => {
-    if (frame === popup.mainFrame()) {
-      events.push(`navigated ${sanitizedUrl(frame.url())}`);
-    }
-  });
-  popup.on('console', (message) => {
-    if (message.type() === 'error') {
-      events.push(`console error ${message.text().replaceAll(/\s+/g, ' ').slice(0, 300)}`);
-    }
-  });
-  popup.on('pageerror', (error) => {
-    events.push(`page error ${error.message.replaceAll(/\s+/g, ' ').slice(0, 300)}`);
-  });
-
-  return events;
-}
-
-async function loginFormState(popup: Page): Promise<string> {
-  return popup.locator('form.login-form').evaluate((form) => {
-    const username = form.querySelector<HTMLInputElement>('#email-username-input');
-    const password = form.querySelector<HTMLInputElement>('#login-password-input');
-    const loginButton = form.querySelector<HTMLElement>('#loginBtn');
-    const nativeButton = loginButton?.matches('button')
-      ? (loginButton as HTMLButtonElement)
-      : loginButton?.querySelector('button');
-
-    return [
-      `action=${(form as HTMLFormElement).action}`,
-      `method=${(form as HTMLFormElement).method}`,
-      `valid=${(form as HTMLFormElement).checkValidity()}`,
-      `usernamePresent=${Boolean(username?.value)}`,
-      `passwordPresent=${Boolean(password?.value)}`,
-      `loginElement=${loginButton?.tagName ?? 'missing'}`,
-      `buttonType=${nativeButton?.type ?? 'missing'}`,
-      `buttonDisabled=${nativeButton?.disabled ?? 'missing'}`,
-      `windowName=${window.name || 'empty'}`,
-      `hasOpener=${window.opener !== null}`,
-    ].join(',');
-  });
-}
-
-function isAuthenticationUrl(value: string): boolean {
-  const url = new URL(value);
-
-  return url.hostname === 'phpsandbox.io' && (url.pathname === '/login' || url.pathname.startsWith('/feedback/grant/'));
-}
-
-function sanitizedLocation(value: string): string {
-  const url = new URL(value, 'https://phpsandbox.io');
-
-  return `${url.origin}${url.pathname}`;
-}
-
-function sanitizedUrl(value: string): string {
-  const url = new URL(value);
-
-  return `${url.origin}${url.pathname}`;
+    throw error;
+  }
+  await choices.getByRole('button', { name: 'Reject analytics' }).click();
+  await choices.waitFor({ state: 'hidden' });
 }
 
 function runtimePreviewUrl(fixture: ProjectFixture): string {

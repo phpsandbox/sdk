@@ -416,6 +416,8 @@ export interface PublicationData<TProvider extends PublicationProviderName = Pub
 export type UpdatePublicationProtectionInput = PublicationProtectionInput;
 
 export interface PublicationProtectionSessionData {
+  /** Open this URL to establish publication access. */
+  accessUrl: string;
   previewSessionId: string;
   token: string;
   expiresAt: string;
