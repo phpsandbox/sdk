@@ -24,8 +24,9 @@ export interface ComposerCredentialSmokeEnvironment {
 }
 
 export interface FeedbackReviewerSmokeEnvironment {
-  readonly password: string;
-  readonly username: string;
+  readonly email: string;
+  readonly inboxUrl: URL;
+  readonly inboxToken: string;
 }
 
 export type PublicationSmokeProvider = 'cloudflare-containers' | 'laravel-cloud' | 'ssh-server';
@@ -87,14 +88,16 @@ export function readComposerCredentialSmokeEnvironment(): ComposerCredentialSmok
 }
 
 export function readFeedbackReviewerSmokeEnvironment(): FeedbackReviewerSmokeEnvironment {
-  const username = optionalEnvironmentValue('PHPSANDBOX_SMOKE_REVIEWER_USERNAME');
-  const password = optionalEnvironmentValue('PHPSANDBOX_SMOKE_REVIEWER_PASSWORD');
-
-  if (username === undefined || password === undefined) {
-    throw new Error('Missing feedback reviewer smoke credentials.');
+  const inboxUrl = new URL(requiredEnvironmentValue('PHPSANDBOX_SMOKE_REVIEWER_INBOX_URL'));
+  if (inboxUrl.protocol !== 'https:' || inboxUrl.username || inboxUrl.password) {
+    throw new Error('PHPSANDBOX_SMOKE_REVIEWER_INBOX_URL must be an HTTPS URL.');
   }
 
-  return { password, username };
+  return {
+    email: requiredEnvironmentValue('PHPSANDBOX_SMOKE_REVIEWER_EMAIL'),
+    inboxUrl,
+    inboxToken: requiredEnvironmentValue('PHPSANDBOX_SMOKE_REVIEWER_INBOX_TOKEN'),
+  };
 }
 
 export function readPublicationSmokeEnvironment(): PublicationSmokeEnvironment {
@@ -176,6 +179,14 @@ function optionalEnvironmentValue(name: string): string | undefined {
   const value = process.env[name]?.trim();
 
   return value === '' ? undefined : value;
+}
+
+function requiredEnvironmentValue(name: string): string {
+  const value = optionalEnvironmentValue(name);
+  if (value === undefined) {
+    throw new Error(`Missing ${name}.`);
+  }
+  return value;
 }
 
 export function readSmokeEnvironment(): SmokeEnvironment {

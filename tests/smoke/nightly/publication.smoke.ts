@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import type { CleanupHandle, ProjectFixture } from '../support/resources.js';
-import { createProjectFixture, operation } from '../support/resources.js';
+import { createProjectFixture, operation, processResultDiagnostics } from '../support/resources.js';
 import {
   createPublicationResourceLease,
   cleanupProjectPublication,
@@ -13,6 +13,7 @@ import {
   type StoredPublicationResourceLease,
 } from '../support/resource-leases.js';
 import { readPublicationSmokeEnvironment, type PublicationSmokeEnvironment } from '../support/environment.js';
+import { consumePreviewCredential, fetchPreview } from '../support/preview.js';
 import type {
   PublicationInstance,
   PublicationAppDraft,
@@ -83,6 +84,8 @@ describe.sequential('production publication provider contract', () => {
       );
 
       if (environment.provider === 'laravel-cloud') {
+        await refreshLaravelCloudSourceCredentials(fixture, environment);
+        await updateLaravelCloudFixtureLock(fixture);
         const existingIntegration = (
           await operation('list Laravel Cloud integrations', () => fixture!.client.integrations.list())
         ).find(({ provider }) => provider === 'laravel-cloud');
@@ -331,35 +334,59 @@ describe.sequential('production publication provider contract', () => {
     expect(runtimeLogs).toBeInstanceOf(Array);
   });
 
-  test('enforces and removes password protection', async () => {
-    const activePublication = requireStageValue(publication, 'healthy publication');
-    const password = requireStageValue(publicationPassword, 'publication password');
-    const protectedPublication = await operation('enable publication protection', () =>
-      activePublication.setProtection({
-        mode: 'password',
-        password,
-      })
-    );
-    const blocked = await operation('request protected publication without a session', () =>
-      fetch(markerUrl(protectedPublication.data.url), { redirect: 'manual' })
-    );
-    expect(blocked.status).toBeGreaterThanOrEqual(300);
+  test.skipIf(process.env.PHPSANDBOX_SMOKE_PUBLICATION_PROVIDER === 'laravel-cloud')(
+    'enforces and removes password protection',
+    async () => {
+      const activePublication = requireStageValue(publication, 'healthy publication');
+      const password = requireStageValue(publicationPassword, 'publication password');
+      expect(activePublication.data.protection.supported).toBe(true);
 
-    const protection = await operation('read publication protection', () => protectedPublication.protection());
-    expect(protection).toMatchObject({ enabled: true, mode: 'password' });
-    expect(JSON.stringify(protection)).not.toContain(password);
-    const session = await operation('create publication protection session', () =>
-      protectedPublication.createProtectionSession()
-    );
-    await expectProtectedPublishedMarker(withPath(session.url, '/sdk-smoke'));
-    const unprotected = await operation('disable publication protection', () => protectedPublication.disableProtection());
-    expect(unprotected.data.protection.enabled).toBe(false);
-  });
+      const protectedPublication = await operation('enable publication protection', () =>
+        activePublication.setProtection({
+          mode: 'password',
+          password,
+        })
+      );
+      const blocked = await operation('request protected publication without a session', () =>
+        fetchPreview(markerUrl(protectedPublication.data.url))
+      );
+      expect(blocked.status).toBeGreaterThanOrEqual(300);
+
+      const protection = await operation('read publication protection', () => protectedPublication.protection());
+      expect(protection).toMatchObject({ enabled: true, mode: 'password' });
+      expect(JSON.stringify(protection)).not.toContain(password);
+      const session = await operation('create publication protection session', () =>
+        protectedPublication.createProtectionSession()
+      );
+      const response = await operation('request protected publication with a session', () =>
+        consumePreviewCredential(markerUrl(session.accessUrl))
+      );
+      expect(response.status).toBe(200);
+      await expect(response.text()).resolves.toContain(fixtureMarker);
+
+      const unprotected = await operation('disable publication protection', () => protectedPublication.disableProtection());
+      expect(unprotected.data.protection.enabled).toBe(false);
+      await expectPublishedMarker(unprotected.data.url);
+    },
+    300_000
+  );
+
+  test.runIf(process.env.PHPSANDBOX_SMOKE_PUBLICATION_PROVIDER === 'laravel-cloud')(
+    'reports that password protection is unsupported',
+    async () => {
+      const activePublication = requireStageValue(publication, 'publication');
+      const password = requireStageValue(publicationPassword, 'publication password');
+      expect(activePublication.data.protection).toMatchObject({ enabled: false, supported: false });
+
+      await expect(activePublication.setProtection({ mode: 'password', password })).rejects.toMatchObject({
+        status: 422,
+        message: expect.stringContaining('Password protection is unavailable for this provider'),
+      });
+    }
+  );
 
   test('tears down owned provider resources', async () => {
     const activeEnvironment = requireStageValue(environment, 'provider smoke environment');
-    const activePublication = requireStageValue(publication, 'healthy publication');
-    await operation('destroy publication', () => activePublication.destroy(), 300_000);
     await cleanupProjectPublication(
       requireStageValue(fixture, 'project fixture').client,
       requireStageValue(resourceLease, 'smoke resource lease').lease
@@ -380,11 +407,12 @@ describe.sequential('production publication provider contract', () => {
     const activeEnvironment = requireStageValue(environment, 'provider smoke environment');
     const activeFixture = requireStageValue(fixture, 'sandbox fixture');
     const activePublication = requireStageValue(publication, 'destroyed publication');
-    await expect(
-      operation('read destroyed current publication', () =>
-        activeFixture.client.publications.forProject(fixture!.projectId).current()
-      )
-    ).resolves.toBeNull();
+    const publisher = activeFixture.client.publications.forProject(activeFixture.projectId);
+    const configuration = await operation('inspect remaining smoke app configuration', () => publisher.configuration());
+    expect(configuration.apps.map((app) => app.routing.managedAddress.slug)).not.toContain(activePublication.data.slug);
+    await expect(operation('read deleted publication by ID', () => activePublication.refresh())).resolves.toMatchObject({
+      data: { id: activePublication.data.id, status: 'deleted' },
+    });
     await expectPublicationRouteRemoved(activePublication.data.url);
     if (activeEnvironment.provider === 'laravel-cloud') {
       await expectLaravelCloudApplicationCount(activeEnvironment, activePublication.data.slug, 0);
@@ -402,7 +430,7 @@ describe.sequential('production publication provider contract', () => {
     const activeResourceLease = requireStageValue(resourceLease, 'resource lease');
     await operation('release publication smoke resources', () => resourceLeaseRegistry!.delete(activeResourceLease));
     resourceLease = undefined;
-  });
+  }, 300_000);
 });
 
 function requireStageValue<T>(value: T | undefined, name: string): T {
@@ -473,36 +501,10 @@ async function expectPublishedMarker(baseUrl: string): Promise<void> {
   );
 }
 
-async function expectProtectedPublishedMarker(sessionUrl: string): Promise<void> {
-  await vi.waitFor(
-    async () => {
-      const bootstrap = await fetch(sessionUrl, { redirect: 'manual' });
-      const location = bootstrap.headers.get('location');
-      const cookies = bootstrap.headers
-        .getSetCookie()
-        .map((cookie) => cookie.split(';', 1)[0])
-        .filter((cookie) => cookie !== undefined);
-      if (bootstrap.status !== 303 || location === null || cookies.length === 0) {
-        throw new Error(`publication session bootstrap returned ${bootstrap.status}`);
-      }
-
-      const response = await fetch(new URL(location, sessionUrl), {
-        headers: { Cookie: cookies.join('; ') },
-        redirect: 'manual',
-      });
-      const body = await response.text();
-      if (!response.ok || !body.includes(fixtureMarker)) {
-        throw new Error(`protected published marker returned ${response.status}: ${body.slice(0, 500)}`);
-      }
-    },
-    { interval: 2_000, timeout: 120_000 }
-  );
-}
-
 async function expectPublicationRouteRemoved(baseUrl: string): Promise<void> {
   await vi.waitFor(
     async () => {
-      const response = await fetch(markerUrl(baseUrl), { redirect: 'manual' });
+      const response = await fetchPreview(markerUrl(baseUrl));
       expect(response.status).toBeGreaterThanOrEqual(400);
     },
     { interval: 2_000, timeout: 120_000 }
@@ -587,4 +589,58 @@ async function attachSmokeIntegration(fixture: ProjectFixture, integration: Inte
   }
 
   await fixture.sandbox.integrations.attach({ integration });
+}
+
+async function refreshLaravelCloudSourceCredentials(
+  fixture: ProjectFixture,
+  environment: PublicationSmokeEnvironment
+): Promise<void> {
+  const targets = await operation('read Laravel Cloud fixture Git targets', () => fixture.sandbox.git.targets.list());
+  const target = targets.find(({ data }) => data.default);
+  if (target?.data.provider !== 'github' || target.data.repository !== environment.repository) {
+    throw new Error('The Laravel Cloud fixture must already sync to the configured GitHub repository.');
+  }
+
+  const integrations = await operation('list GitHub integrations', () => fixture.client.integrations.list());
+  const authorization = { type: 'token' as const, token: environment.github.token };
+  const existing = integrations.find(({ provider }) => provider === 'github');
+  const integration = await operation('refresh GitHub credentials for Laravel Cloud fixture', () =>
+    existing ? existing.update({ authorization }) : fixture.client.integrations.link({ provider: 'github', authorization })
+  );
+  await operation('attach GitHub integration to Laravel Cloud fixture', () => attachSmokeIntegration(fixture, integration));
+}
+
+async function updateLaravelCloudFixtureLock(fixture: ProjectFixture): Promise<void> {
+  const compatibility = await operation('check Laravel Cloud fixture lock for PHP 8.6', () =>
+    fixture.sandbox.exec(['composer', 'prohibits', 'php', '8.6.0', '--locked', '--no-ansi'])
+  );
+  if (compatibility.exitCode === 0) {
+    return;
+  }
+  if (compatibility.exitCode !== 1 || !/nette\/(schema|utils)\s/.test(compatibility.stdout)) {
+    throw new Error(processResultDiagnostics(compatibility));
+  }
+
+  // Laravel Cloud builds with PHP 8.6. Update the two blocked fixture dependencies before reviewing the source.
+  const result = await operation('update the Laravel Cloud fixture lock for PHP 8.6', () =>
+    fixture.sandbox.exec([
+      'composer',
+      'update',
+      'nette/schema:1.4.0',
+      'nette/utils:4.1.6',
+      '--no-install',
+      '--no-scripts',
+      '--no-plugins',
+      '--no-interaction',
+    ])
+  );
+  if (result.exitCode !== 0) {
+    throw new Error(processResultDiagnostics(result));
+  }
+  const updated = await operation('verify the updated Laravel Cloud fixture lock', () =>
+    fixture.sandbox.exec(['composer', 'prohibits', 'php', '8.6.0', '--locked', '--no-ansi'])
+  );
+  if (updated.exitCode !== 0) {
+    throw new Error(processResultDiagnostics(updated));
+  }
 }

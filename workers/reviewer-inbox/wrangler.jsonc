@@ -1,0 +1,12 @@
+{
+  "name": "sdk-reviewer-inbox",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-07",
+  "workers_dev": true,
+  "preview_urls": false,
+  "secrets": { "required": ["INBOX_TOKEN", "REVIEWER_EMAIL"] },
+  "durable_objects": {
+    "bindings": [{ "name": "INBOX", "class_name": "ReviewerInbox" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ReviewerInbox"] }],
+}
