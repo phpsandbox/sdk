@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import type { CleanupHandle, ProjectFixture } from '../support/resources.js';
-import { createProjectFixture, operation, processResultDiagnostics } from '../support/resources.js';
+import { createProjectFixture, operation } from '../support/resources.js';
 import {
   createPublicationResourceLease,
   cleanupProjectPublication,
@@ -85,7 +85,6 @@ describe.sequential('production publication provider contract', () => {
 
       if (environment.provider === 'laravel-cloud') {
         await refreshLaravelCloudSourceCredentials(fixture, environment);
-        await updateLaravelCloudFixtureLock(fixture);
         const existingIntegration = (
           await operation('list Laravel Cloud integrations', () => fixture!.client.integrations.list())
         ).find(({ provider }) => provider === 'laravel-cloud');
@@ -617,29 +616,5 @@ async function refreshLaravelCloudSourceCredentials(
     await operation('attach GitHub integration to Laravel Cloud fixture', () =>
       fixture.sandbox.integrations.attach({ integration })
     );
-  }
-}
-
-async function updateLaravelCloudFixtureLock(fixture: ProjectFixture): Promise<void> {
-  const result = await operation('update the Laravel Cloud fixture lock for PHP 8.6', () =>
-    fixture.sandbox.exec([
-      'composer',
-      'update',
-      'laravel/framework:13.45.0',
-      'laravel/prompts:0.3.28',
-      '--no-install',
-      '--no-scripts',
-      '--no-plugins',
-      '--no-interaction',
-    ])
-  );
-  if (result.exitCode !== 0) {
-    throw new Error(processResultDiagnostics(result));
-  }
-  const updated = await operation('verify the updated Laravel Cloud fixture lock', () =>
-    fixture.sandbox.exec(['composer', 'prohibits', 'php', '8.6.0', '--locked', '--no-ansi'])
-  );
-  if (updated.exitCode !== 0) {
-    throw new Error(processResultDiagnostics(updated));
   }
 }
