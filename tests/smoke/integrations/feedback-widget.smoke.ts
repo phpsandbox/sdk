@@ -72,8 +72,16 @@ describe.sequential('production feedback widget browser contract', () => {
     await form.waitFor({ state: 'visible' });
     await form.locator('select[name="type"]').selectOption('suggestion');
     await form.locator('textarea[name="message"]').fill(message);
-    await form.locator('button[type="submit"]').click();
-    await expect.poll(() => form.locator('.ps-status').innerText()).toBe('Sent. Thank you!');
+
+    const [submission] = await Promise.all([
+      page!.waitForResponse(
+        (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/_phpsandbox/feedback',
+        { timeout: 30_000 }
+      ),
+      form.getByRole('button', { name: 'Submit' }).click(),
+    ]);
+    expect(submission.status()).toBe(201);
+    await form.getByText('Sent. Thank you!', { exact: true }).waitFor({ state: 'visible', timeout: 5_000 });
 
     let feedbackId = '';
     await vi.waitFor(
