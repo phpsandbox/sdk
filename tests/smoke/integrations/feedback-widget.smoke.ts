@@ -1,4 +1,4 @@
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, errors, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { readFeedbackReviewerSmokeEnvironment, type FeedbackReviewerSmokeEnvironment } from '../support/environment.js';
 import type { ProjectFixture } from '../support/resources.js';
@@ -125,6 +125,7 @@ async function authenticateReviewer(popup: Page, reviewer: FeedbackReviewerSmoke
     { timeout: 15_000 }
   );
   const login = new URL(popup.url());
+  await declineOptionalAnalytics(popup);
   await popup.getByLabel('Email address').fill(reviewer.email);
   const requestedAt = new Date();
   await popup.getByRole('button', { name: 'Send sign-in link' }).click();
@@ -139,6 +140,20 @@ async function authenticateReviewer(popup: Page, reviewer: FeedbackReviewerSmoke
   const authorize = popup.getByRole('button', { name: 'Authorize', exact: true });
   await authorize.waitFor({ state: 'visible', timeout: 15_000 });
   await Promise.all([popup.waitForEvent('close', { timeout: 30_000 }), authorize.click()]);
+}
+
+async function declineOptionalAnalytics(page: Page): Promise<void> {
+  const choices = page.getByRole('region', { name: 'Analytics choices' });
+  try {
+    await choices.waitFor({ state: 'visible', timeout: 5_000 });
+  } catch (error) {
+    if (error instanceof errors.TimeoutError) {
+      return;
+    }
+    throw error;
+  }
+  await choices.getByRole('button', { name: 'Reject analytics' }).click();
+  await choices.waitFor({ state: 'hidden' });
 }
 
 function runtimePreviewUrl(fixture: ProjectFixture): string {
