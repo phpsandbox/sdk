@@ -47,9 +47,17 @@ export interface ServiceLogsInput {
 
 export type NotebookServiceCommand = string | string[];
 
+export interface NotebookServiceRunOptions {
+  /**
+   * Start an installed service without saving boot configuration when false.
+   * The command must be omitted for a non-persistent start.
+   */
+  persist?: boolean;
+}
+
 export interface ServiceActions {
   'service.list': Action<{}, NotebookServiceStatus[]>;
-  'service.run': Action<{ name: NotebookServiceName; command?: NotebookServiceCommand }, NotebookServiceStatus>;
+  'service.run': Action<{ name: NotebookServiceName; command?: NotebookServiceCommand; persist?: boolean }, NotebookServiceStatus>;
   'service.stop': Action<{ name: NotebookServiceName }, NotebookServiceStatus>;
   'service.logs': Action<ServiceLogsInput, { output: string } | { streaming: true; id: string }>;
   'service.stop-logs': Action<{ id: string }, boolean>;
@@ -73,10 +81,11 @@ export default class Services {
     return this.okra.invoke('service.list');
   }
 
-  public run(name: NotebookServiceName, command?: NotebookServiceCommand) {
+  public run(name: NotebookServiceName, command?: NotebookServiceCommand, options?: NotebookServiceRunOptions) {
     return this.okra.invoke('service.run', {
       name,
       command,
+      ...(options?.persist !== undefined ? { persist: options.persist } : {}),
     });
   }
 
