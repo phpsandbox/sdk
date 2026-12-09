@@ -97,6 +97,7 @@ export type {
   NotebookBuiltinServiceName,
   NotebookKnownServiceName,
   NotebookServiceCommand,
+  NotebookServiceRunOptions,
   NotebookServiceKind,
   NotebookServiceName,
   NotebookServiceSource,
