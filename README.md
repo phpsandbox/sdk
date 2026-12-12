@@ -292,6 +292,19 @@ console.log(chunk.value);
 await reader.cancel();
 ```
 
+### Desktop
+
+In a sandbox that supports Desktop, start the on-demand Desktop service before starting Chrome.
+Request a viewer URL using the origin on which the viewer will load. Treat that URL as a short-lived access credential.
+
+```ts
+await notebook.invoke('service.run', { name: 'desktop', persist: false });
+await notebook.desktop.start();
+const { viewerUrl } = await notebook.desktop.view('https://viewer.example.com');
+```
+
+Use `notebook.desktop.status()` while the service is running. Call `notebook.desktop.stop()` to close Chrome, then `notebook.services.stop('desktop')` to stop the service.
+
 ### Runtime observability
 
 ```ts

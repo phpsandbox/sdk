@@ -49,7 +49,10 @@ export type NotebookServiceCommand = string | string[];
 
 export interface ServiceActions {
   'service.list': Action<{}, NotebookServiceStatus[]>;
-  'service.run': Action<{ name: NotebookServiceName; command?: NotebookServiceCommand }, NotebookServiceStatus>;
+  'service.run': Action<
+    { name: NotebookServiceName; command?: NotebookServiceCommand; persist?: boolean },
+    NotebookServiceStatus
+  >;
   'service.stop': Action<{ name: NotebookServiceName }, NotebookServiceStatus>;
   'service.logs': Action<ServiceLogsInput, { output: string } | { streaming: true; id: string }>;
   'service.stop-logs': Action<{ id: string }, boolean>;

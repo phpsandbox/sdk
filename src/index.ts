@@ -12,6 +12,8 @@ import Runtime, { type PortInfo, type RuntimeActions, type RuntimeEvents } from 
 import Repl, { ReplActions, ReplEvents } from './repl.js';
 import Shell, { ShellEvents, ShellActions, type ProcessResult, type ShellProcess } from './shell.js';
 import Services, { ServiceActions, ServiceEvents } from './services.js';
+import Desktop, { type DesktopActions } from './desktop.js';
+export type { NotebookDesktopState, NotebookDesktopViewer } from './desktop.js';
 import Config, { ConfigActions } from './config.js';
 import { Transport } from './socket/index.js';
 import EventManager, { EventDispatcher } from './events/index.js';
@@ -254,6 +256,7 @@ export type Invokable = TerminalActions &
   LspActions &
   ComposerActions &
   ServiceActions &
+  DesktopActions &
   ConfigActions &
   ReplActions &
   ShellActions &
@@ -849,6 +852,7 @@ export class NotebookInstance {
   private readonly shell: Shell;
   public readonly git: Git;
   public readonly services: Services;
+  public readonly desktop: Desktop;
   public readonly config: Config;
   public readonly secrets: NotebookSecrets;
   public readonly integrations: SandboxIntegrationApi;
@@ -914,6 +918,7 @@ export class NotebookInstance {
     this.shell = new Shell(this);
     this.git = new Git(this, client);
     this.services = new Services(this);
+    this.desktop = new Desktop(this);
     this.config = new Config(this);
     this.secrets = new NotebookSecrets(client, this.data.id);
     this.integrations = new SandboxIntegrationApi(this.data.id, client);

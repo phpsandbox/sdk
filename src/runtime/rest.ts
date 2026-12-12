@@ -27,6 +27,7 @@ const restActionRoutes: Readonly<Partial<Record<RestRuntimeAction, RestActionRou
   'container.set-php': { method: 'PUT', path: '/runtime/container/php' },
   'container.opened-ports': { method: 'GET', path: '/runtime/container/ports' },
   'container.resolve-port': { method: 'POST', path: '/runtime/container/ports/resolve' },
+  'desktop.invoke': { method: 'POST', path: '/runtime/desktop' },
   'container.stats': { method: 'GET', path: '/runtime/container/stats' },
   'terminal.list': { method: 'GET', path: '/runtime/terminals' },
   'shell.exec': { method: 'POST', path: '/runtime/executions' },
