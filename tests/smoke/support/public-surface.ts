@@ -80,6 +80,7 @@ export const notebookSurface = {
   connected: 'runtime.events',
   data: 'notebook.lifecycle',
   destroy: 'notebook.lifecycle',
+  desktop: 'desktop',
   dispose: 'notebook.lifecycle',
   exec: 'shell.exec',
   files: 'filesystem.basic',
@@ -274,6 +275,12 @@ export const runtimeFacadeSurfaces = {
     set: 'secrets',
     setMany: 'secrets',
   } satisfies SurfaceCoverage<sdk.NotebookInstance['secrets']>,
+  desktop: {
+    status: 'desktop',
+    start: 'desktop',
+    view: 'desktop',
+    stop: 'desktop',
+  } satisfies SurfaceCoverage<sdk.NotebookInstance['desktop']>,
   services: {
     list: 'services.read',
     logs: 'services.manage',

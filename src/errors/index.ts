@@ -3,9 +3,12 @@ export type RemoteErrorSource = 'core' | 'platform' | 'runtime';
 const remoteErrorCodes = [
   'ActionNotFound',
   'AuthenticationRequired',
+  'AuthorizationUnavailable',
   'BadGateway',
   'BadRequest',
   'Conflict',
+  'DesktopOperationFailed',
+  'DesktopUnavailable',
   'FileAlreadyExists',
   'FileIsDirectory',
   'FileNotDirectory',

@@ -30,6 +30,7 @@ export const capabilityIds = [
   'logs.streaming',
   'services.read',
   'services.manage',
+  'desktop',
   'composer.read',
   'composer.mutate',
   'git.read',
@@ -189,6 +190,7 @@ export const capabilities: Record<CapabilityId, Capability> = {
   'logs.streaming': covered('Runtime log subscriptions', ['realtime'], 'nightly', realtimeNightly),
   'services.read': covered('Service discovery', ['http', 'realtime'], 'nightly', runtimeNightly),
   'services.manage': covered('Service start, stop, and log streaming', ['http', 'realtime'], 'nightly', runtimeNightly),
+  desktop: covered('Desktop lifecycle and viewer access', ['http'], 'unit', 'tests/unit/desktop.spec.ts'),
   'composer.read': covered('Installed Composer package inspection', ['http', 'realtime'], 'nightly', runtimeNightly),
   'composer.mutate': covered(
     'Composer install, update, require, remove, and autoload over HTTP/realtime; cancellation over realtime',
