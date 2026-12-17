@@ -1,3 +1,4 @@
+export * from './inputs.js';
 export { ProjectPublication } from './project.js';
 export { PublicationApi, PublicationInstance } from './instance.js';
 export { PublicationRun } from './run.js';

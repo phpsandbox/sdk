@@ -1,3 +1,4 @@
+import { PublicationSecrets, PublicationIntegrations } from './inputs.js';
 import type { Client } from '../index.js';
 import { RemoteError } from '../errors/index.js';
 import { PublicationInstance } from './instance.js';
@@ -14,15 +15,20 @@ import type {
   PublicationData,
   PublicationProviderName,
   PublicationReadiness,
+  PublicationSourceRevision,
   PublicationResourceCatalog,
 } from './types.js';
 
 export class ProjectPublication {
+  public readonly secrets: PublicationSecrets;
+  public readonly integrations: PublicationIntegrations;
   public readonly resources: PublicationResources;
   public constructor(
     private readonly projectId: string,
     private readonly client: Client
   ) {
+    this.secrets = new PublicationSecrets(client, `${this.path}/publication/secrets`);
+    this.integrations = new PublicationIntegrations(client, `${this.path}/publication/integrations`);
     this.resources = new PublicationResources(client, `${this.path}/publication/resources`);
   }
 
@@ -54,6 +60,16 @@ export class ProjectPublication {
   /** Explicit operations preserve omitted apps. Removals never stop deployments or delete resource data. */
   public async updateConfiguration(input: PublicationConfigurationUpdate): Promise<PublicationProjectConfiguration> {
     return (await this.client.patch<PublicationProjectConfiguration>(`${this.path}/publication/configuration`, input)).data;
+  }
+
+  /** Save the current accepted project source without starting a deployment. */
+  public async captureRevision(): Promise<PublicationSourceRevision> {
+    return (await this.client.post<PublicationSourceRevision>(`${this.path}/publication/revisions`, {})).data;
+  }
+
+  /** Up to 100 distinct source revisions, newest first. */
+  public async revisions(): Promise<PublicationSourceRevision[]> {
+    return (await this.client.get<PublicationSourceRevision[]>(`${this.path}/publication/revisions`)).data;
   }
 
   /** Review all or selected configured apps at an exact saved revision. */

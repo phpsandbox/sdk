@@ -512,7 +512,9 @@ MIT
 
 ### Publishing apps
 
-Save your app configuration, prepare a proposal for the apps you want to publish, and submit that proposal after explicit confirmation. Use `notebook.secrets` for production secrets and `client.publications.forProject(projectId).catalog` to discover destinations and available resources.
+Save your app configuration, prepare a proposal for the apps you want to publish, and submit that proposal after explicit confirmation. Use `publisher.secrets.set(name, value)` for production variables and `publisher.integrations.bind(integrationId)` to select an account connection for the project. Neither operation starts a development sandbox.
+
+By default, preparation captures the current project source. To review a saved version, pass its `sourceRevisionId` to `prepare` alongside the current configuration revision. Use `publisher.captureRevision()` to save a version and `publisher.revisions()` to list the latest 100. Restoring source requires fresh approval and retains current production variables and resources. Git-backed destinations require the connected branch to match.
 
 ```ts
 const publisher = client.publications.forProject('PROJECT_ID');

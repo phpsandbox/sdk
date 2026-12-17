@@ -275,7 +275,15 @@ export interface PublicationProjectConfiguration {
   resources: PublicationApplicationResourceInput[];
   deployments: Array<{ appId: string | null; configured: boolean; publication: PublicationData }>;
 }
+export interface PublicationSourceRevision {
+  id: string;
+  digest: string;
+  createdAt: string;
+}
+
 export interface PublicationApplicationPlanInput {
+  /** Omit to capture the current project source. */
+  sourceRevisionId?: string;
   expectedRevision: number;
   appIds?: string[];
 }
@@ -300,6 +308,7 @@ export interface PublicationApplicationPlan {
   >;
   resources: PublicationApplicationResourceInput[];
   review: {
+    sourceRevisionId?: string | null;
     id: string;
     ready: boolean;
     blockers: Array<{ code: string; message: string }>;
