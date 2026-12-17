@@ -27,6 +27,8 @@ export const sdkRuntimeExports = {
   PublicationInstance: 'publication.manage',
   PublicationRun: 'publication.manage',
   PublicationResources: 'publication.manage',
+  PublicationSecrets: 'publication.manage',
+  PublicationIntegrations: 'publication.manage',
   PublicationDomains: 'publication.manage',
   laravelCloudSetupForRepublish: 'publication.manage',
   readPublicationStream: 'publication.read',
@@ -138,6 +140,10 @@ export const filesystemSurface = {
 export const publicationFacadeSurfaces = {
   notebook: {
     current: 'publication.read',
+    captureRevision: 'publication.manage',
+    revisions: 'publication.read',
+    integrations: 'publication.manage',
+    secrets: 'publication.manage',
     configuration: 'publication.read',
     updateConfiguration: 'publication.manage',
     application: 'publication.read',
@@ -149,6 +155,18 @@ export const publicationFacadeSurfaces = {
     publish: 'publication.manage',
     resources: 'publication.read',
   } satisfies SurfaceCoverage<sdk.ProjectPublication>,
+  secrets: {
+    initializeApplicationKey: 'publication.manage',
+    list: 'publication.read',
+    set: 'publication.manage',
+    setMany: 'publication.manage',
+    delete: 'publication.manage',
+  } satisfies SurfaceCoverage<sdk.PublicationSecrets>,
+  integrations: {
+    list: 'publication.read',
+    bind: 'publication.manage',
+    detach: 'publication.manage',
+  } satisfies SurfaceCoverage<sdk.PublicationIntegrations>,
   api: {
     forProject: 'publication.read',
     get: 'publication.read',

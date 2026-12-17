@@ -309,3 +309,41 @@ describe('publication planning', () => {
     nb.dispose();
   });
 });
+
+it('manages production inputs and reviews a saved revision through the project alone', async () => {
+  const calls: Array<[string, string, string]> = [];
+  const client = PHPSandbox.rest('token', 'https://api.example/v1', {
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      calls.push([request.method, new URL(request.url).pathname, await request.text()]);
+      return Response.json({ data: { id: 'saved' } });
+    },
+  });
+  const publisher = client.publications.forProject('p');
+  await publisher.integrations.bind('connection');
+  await publisher.integrations.list();
+  await publisher.integrations.detach('cloudflare');
+  await publisher.secrets.set('KEY', 'value');
+  await publisher.secrets.setMany([{ name: 'TOKEN', value: 'test', managed: true }]);
+  await publisher.secrets.initializeApplicationKey();
+  await publisher.secrets.list();
+  await publisher.secrets.delete('KEY');
+  const revision = await publisher.captureRevision();
+  await publisher.revisions();
+  await publisher.prepare({ expectedRevision: 2, sourceRevisionId: revision.id });
+
+  const base = '/v1/projects/p/publication';
+  expect(calls).toEqual([
+    ['PUT', base + '/integrations', '{"integration":"connection"}'],
+    ['GET', base + '/integrations', ''],
+    ['DELETE', base + '/integrations/cloudflare', ''],
+    ['POST', base + '/secrets', '{"name":"KEY","value":"value"}'],
+    ['POST', base + '/secrets', '{"secrets":[{"name":"TOKEN","value":"test","managed":true}]}'],
+    ['POST', base + '/secrets/application-key', '{}'],
+    ['GET', base + '/secrets', ''],
+    ['DELETE', base + '/secrets/KEY', ''],
+    ['POST', base + '/revisions', '{}'],
+    ['GET', base + '/revisions', ''],
+    ['POST', base + '/plan', '{"expectedRevision":2,"sourceRevisionId":"saved"}'],
+  ]);
+});
