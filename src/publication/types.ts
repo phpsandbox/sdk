@@ -205,6 +205,10 @@ interface PublicationAppDraftBase {
   name: string;
   kind: 'http';
   root: string;
+  /** Project repository to use as the source for this app. */
+  repositoryId?: number;
+  /** Production variables granted to the running app. */
+  runtimeSecrets?: string[];
   slug?: string;
   routing: PublicationRoutingDraft;
   resourceIds?: string[];
