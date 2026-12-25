@@ -261,3 +261,28 @@ it('approves exactly the reviewed project fork', async () => {
   expect(result.state).toBe('merged');
   expect(calls).toEqual([{}, { reviewId: id }]);
 });
+
+it('waits for a queued checkout without resubmitting the repositories', async () => {
+  const operationId = '4d463d96-3d50-41c6-8b4c-4dc565ccb201';
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ data: { operationId } }, { status: 202 }))
+    .mockResolvedValueOnce(Response.json({ data: [] }));
+  const client = PHPSandbox.rest('example', 'https://api.example.test/v1', { fetch });
+
+  const result = await client.projects.attachRepositories('project', [
+    { directory: 'api', repository: 'example/api' },
+    { directory: 'web', repository: 'example/web' },
+  ]);
+
+  expect(result).toEqual([]);
+  expect(
+    fetch.mock.calls.map(([input, init]) => {
+      const request = new Request(input, init);
+      return [request.method, new URL(request.url).pathname];
+    })
+  ).toEqual([
+    ['POST', '/v1/platform/projects/project/repositories'],
+    ['GET', '/v1/platform/projects/project/operations/' + operationId],
+  ]);
+});

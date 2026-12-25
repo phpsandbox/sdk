@@ -56,6 +56,8 @@ export interface CreateProjectInput {
   template?: string;
 }
 
+const operationSchema = z.object({ operationId: z.string().uuid() });
+
 export class ProjectsApi {
   public constructor(private readonly client: Client) {}
 
@@ -77,12 +79,30 @@ export class ProjectsApi {
     return repositorySchema.array().parse(data);
   }
 
-  /** Attach GitHub repositories to a new scratch project in one request. */
+  private async waitForWorkspace(projectId: string, initial: unknown): Promise<unknown> {
+    const operation = operationSchema.safeParse(initial);
+    if (!operation.success) {
+      return initial;
+    }
+
+    const path = `/platform/projects/${encodeURIComponent(projectId)}/operations/${operation.data.operationId}`;
+    const deadline = Date.now() + 30 * 60_000;
+    while (Date.now() < deadline) {
+      const { data } = await this.client.get<unknown>(path);
+      if (!operationSchema.safeParse(data).success) {
+        return data;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+    throw new Error('Workspace preparation is taking longer than expected. Check the project before retrying.');
+  }
+
+  /** Attach GitHub repositories and wait for workspace setup. */
   public async attachRepositories(projectId: string, repositories: ProjectCheckoutInput[]): Promise<ProjectRepository[]> {
     const { data } = await this.client.post<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/repositories`, {
       repositories,
     });
-    return repositorySchema.array().parse(data);
+    return repositorySchema.array().parse(await this.waitForWorkspace(projectId, data));
   }
 
   /** Fork Main. Reuse the same request ID when retrying an uncertain response. */
@@ -90,7 +110,7 @@ export class ProjectsApi {
     const { data } = await this.client.post<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/forks`, {
       requestId: z.string().uuid().parse(requestId),
     });
-    return workspaceSchema.extend({ kind: z.literal('fork') }).parse(data);
+    return workspaceSchema.extend({ kind: z.literal('fork') }).parse(await this.waitForWorkspace(projectId, data));
   }
 
   /** Inspect a standalone fork before approving its changes. */
