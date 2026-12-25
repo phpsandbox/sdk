@@ -244,3 +244,20 @@ it('attaches both checkout paths in one project request', async () => {
   const client = PHPSandbox.rest('hfp_example', 'https://api.example.test/v1', { fetch });
   expect(await client.projects.attachRepositories(projectId, repositories)).toEqual(records);
 });
+
+it('approves exactly the reviewed project fork', async () => {
+  const id = '4d463d96-3d50-41c6-8b4c-4dc565ccb201';
+  const projectId = '32ad0c20-18e4-4a56-b119-37161769f098';
+  const calls: unknown[] = [];
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+    const request = new Request(input);
+    expect(new URL(request.url).pathname).toBe(`/v1/platform/projects/${projectId}/forks/test/review`);
+    calls.push(await request.json());
+    return Response.json({ data: { id, state: calls.length === 1 ? 'review' : 'merged', changes: [] } });
+  });
+  const client = PHPSandbox.rest('hfp_example', 'https://api.example.test/v1', { fetch });
+  const review = await client.projects.reviewFork(projectId, 'test');
+  const result = await client.projects.mergeFork(projectId, 'test', review.id);
+  expect(result.state).toBe('merged');
+  expect(calls).toEqual([{}, { reviewId: id }]);
+});
