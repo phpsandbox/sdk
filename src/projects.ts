@@ -18,6 +18,7 @@ const repositorySchema = z.object({
   directory: z.string().min(1),
   branch: z.string().min(1),
   isSyncEnabled: z.boolean(),
+  setup: z.boolean().optional(),
 });
 
 export type ProjectRepository = z.infer<typeof repositorySchema>;
@@ -25,6 +26,7 @@ export type ProjectWorkspace = z.infer<typeof workspaceSchema>;
 export type ProjectData = z.infer<typeof projectSchema>;
 
 export interface ProjectCheckoutInput {
+  setup?: boolean;
   repository: string;
   directory: string;
   branch?: string;
