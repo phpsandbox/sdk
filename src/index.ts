@@ -32,7 +32,14 @@ import { CustomersApi } from './customers.js';
 import { ProjectsApi } from './projects.js';
 export * from './customers.js';
 export * from './payments.js';
-export { ProjectsApi, type CreateProjectInput, type ProjectData, type ProjectWorkspace } from './projects.js';
+export {
+  ProjectsApi,
+  type CreateProjectInput,
+  type ProjectData,
+  type ProjectCheckoutInput,
+  type ProjectRepository,
+  type ProjectWorkspace,
+} from './projects.js';
 
 export type { Disposable } from './types.js';
 export { LspConnection } from './lsp.js';
