@@ -250,6 +250,28 @@ it('attaches both checkout paths in one project request', async () => {
   expect(await client.projects.attachRepositories(projectId, repositories)).toEqual(records);
 });
 
+it('explicitly identifies the existing checkout when moving a project root', async () => {
+  const repositories = [
+    { repository: 'example/api', directory: 'api', moveRootId: 25, setup: true },
+    { repository: 'example/web', directory: 'web' },
+  ];
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+    const request = new Request(input);
+    expect(await request.json()).toEqual({ repositories });
+    return Response.json({
+      data: [
+        { id: 25, repository: 'example/api', directory: 'api', branch: 'main', isSyncEnabled: true, setup: true },
+        { id: 26, repository: 'example/web', directory: 'web', branch: 'main', isSyncEnabled: false },
+      ],
+    });
+  });
+  const client = PHPSandbox.rest('hfp_example', 'https://api.example.test/v1', { fetch });
+
+  const moved = await client.projects.attachRepositories('project', repositories);
+
+  expect(moved[0]).toMatchObject({ id: 25, directory: 'api', isSyncEnabled: true });
+});
+
 it('approves exactly the reviewed project fork', async () => {
   const id = '4d463d96-3d50-41c6-8b4c-4dc565ccb201';
   const projectId = '32ad0c20-18e4-4a56-b119-37161769f098';

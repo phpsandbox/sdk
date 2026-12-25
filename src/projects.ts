@@ -44,6 +44,8 @@ export type ProjectWorkspace = z.infer<typeof workspaceSchema>;
 export type ProjectData = z.infer<typeof projectSchema>;
 
 export interface ProjectCheckoutInput {
+  /** Move this existing root repository into directory, preserving its branch and sync setting. */
+  moveRootId?: number;
   /** Push the reviewed commit to this branch after every checkout has merged locally. */
   sync?: boolean;
   setup?: boolean;
