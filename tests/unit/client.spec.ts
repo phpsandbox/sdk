@@ -231,9 +231,14 @@ it('attaches both checkout paths in one project request', async () => {
   const projectId = '4d463d96-3d50-41c6-8b4c-4dc565ccb201';
   const repositories = [
     { repository: 'example/api', directory: 'api' },
-    { repository: 'example/web', directory: 'web', branch: 'stable', setup: true },
+    { repository: 'example/web', directory: 'web', branch: 'stable', setup: true, sync: true },
   ];
-  const records = repositories.map((item, index) => ({ id: index + 1, branch: 'main', ...item, isSyncEnabled: false }));
+  const records = repositories.map(({ sync, ...item }, index) => ({
+    id: index + 1,
+    branch: 'main',
+    ...item,
+    isSyncEnabled: sync === true,
+  }));
   const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
     const request = new Request(input);
     expect(request.method).toBe('POST');
