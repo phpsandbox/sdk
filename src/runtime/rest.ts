@@ -354,6 +354,12 @@ function runtimeActionRequestBody(
   headers: Record<string, string>
 ): BodyInit | undefined {
   const payload = runtimeActionRecord(data);
+  if (action === 'git.status' || action === 'git.review' || action === 'git.conflicts') {
+    if (payload.directory !== undefined) {
+      setRequiredRuntimeQuery(url, 'directory', payload.directory);
+    }
+    return undefined;
+  }
   if (action === 'fs.readFile') {
     setRequiredRuntimeQuery(url, 'path', payload.path);
     const lineRange = runtimeActionRecord(payload.lineRange);

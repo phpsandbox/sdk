@@ -230,6 +230,7 @@ export const runtimeFacadeSurfaces = {
     continueMerge: 'git.mutate',
     credentials: 'git.read',
     diff: 'git.read',
+    inDirectory: 'git.read',
     log: 'git.read',
     merge: 'git.mutate',
     restore: 'git.mutate',

@@ -37,6 +37,19 @@ export class ProjectsApi {
     return workspaceSchema.array().parse(data);
   }
 
+  /** Fork Main. Reuse the same request ID when retrying an uncertain response. */
+  public async fork(projectId: string, requestId: string) {
+    const { data } = await this.client.post<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/forks`, {
+      requestId: z.string().uuid().parse(requestId),
+    });
+    return workspaceSchema.extend({ kind: z.literal('fork') }).parse(data);
+  }
+
+  /** Delete a standalone project fork. Main and chat workspaces cannot be removed here. */
+  public async removeFork(projectId: string, sandboxId: string): Promise<void> {
+    await this.client.delete(`/platform/projects/${encodeURIComponent(projectId)}/forks/${encodeURIComponent(sandboxId)}`);
+  }
+
   public async create(input: CreateProjectInput): Promise<ProjectData> {
     const { data } = await this.client.post<unknown>('/platform/projects', input);
     return projectSchema.parse(data);
