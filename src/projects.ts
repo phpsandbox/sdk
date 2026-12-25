@@ -12,8 +12,23 @@ const workspaceSchema = z.object({
   sandboxId: z.string().min(1),
 });
 
+const repositorySchema = z.object({
+  id: z.number().int().positive(),
+  repository: z.string().min(1),
+  directory: z.string().min(1),
+  branch: z.string().min(1),
+  isSyncEnabled: z.boolean(),
+});
+
+export type ProjectRepository = z.infer<typeof repositorySchema>;
 export type ProjectWorkspace = z.infer<typeof workspaceSchema>;
 export type ProjectData = z.infer<typeof projectSchema>;
+
+export interface ProjectCheckoutInput {
+  repository: string;
+  directory: string;
+  branch?: string;
+}
 
 export interface CreateProjectInput {
   /** Stable client-generated UUID. Reuse it when checking an uncertain result. */
@@ -35,6 +50,20 @@ export class ProjectsApi {
   public async workspaces(projectId: string): Promise<ProjectWorkspace[]> {
     const { data } = await this.client.get<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/workspaces`);
     return workspaceSchema.array().parse(data);
+  }
+
+  /** List linked repositories and their checkout directories, including the root (.). */
+  public async repositories(projectId: string): Promise<ProjectRepository[]> {
+    const { data } = await this.client.get<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/repositories`);
+    return repositorySchema.array().parse(data);
+  }
+
+  /** Attach GitHub repositories to a new scratch project in one request. */
+  public async attachRepositories(projectId: string, repositories: ProjectCheckoutInput[]): Promise<ProjectRepository[]> {
+    const { data } = await this.client.post<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/repositories`, {
+      repositories,
+    });
+    return repositorySchema.array().parse(data);
   }
 
   /** Fork Main. Reuse the same request ID when retrying an uncertain response. */
