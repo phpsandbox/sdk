@@ -37,6 +37,7 @@ export {
   type CreateProjectInput,
   type ProjectData,
   type ProjectCheckoutInput,
+  type ProjectForkReview,
   type ProjectRepository,
   type ProjectWorkspace,
 } from './projects.js';

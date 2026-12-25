@@ -21,6 +21,23 @@ const repositorySchema = z.object({
   setup: z.boolean().optional(),
 });
 
+const reviewSchema = z.object({
+  id: z.string().uuid(),
+  state: z.enum(['review', 'applying', 'merged']),
+  changes: z.array(
+    z.object({
+      repositoryId: z.number().int().positive(),
+      directory: z.string(),
+      ref: z.string(),
+      source: z.string(),
+      target: z.string(),
+      prepared: z.string(),
+      applied: z.boolean(),
+    })
+  ),
+  patches: z.array(z.object({ repositoryId: z.number().int().positive(), patch: z.string() })).optional(),
+});
+export type ProjectForkReview = z.infer<typeof reviewSchema>;
 export type ProjectRepository = z.infer<typeof repositorySchema>;
 export type ProjectWorkspace = z.infer<typeof workspaceSchema>;
 export type ProjectData = z.infer<typeof projectSchema>;
@@ -74,6 +91,24 @@ export class ProjectsApi {
       requestId: z.string().uuid().parse(requestId),
     });
     return workspaceSchema.extend({ kind: z.literal('fork') }).parse(data);
+  }
+
+  /** Inspect a standalone fork before approving its changes. */
+  public async reviewFork(projectId: string, sandboxId: string): Promise<ProjectForkReview> {
+    return this.forkReview(projectId, sandboxId, {});
+  }
+
+  /** Approve the exact review or resume it after an interrupted merge. */
+  public async mergeFork(projectId: string, sandboxId: string, reviewId: string): Promise<ProjectForkReview> {
+    return this.forkReview(projectId, sandboxId, { reviewId: z.string().uuid().parse(reviewId) });
+  }
+
+  private async forkReview(projectId: string, sandboxId: string, input: { reviewId?: string }) {
+    const { data } = await this.client.post<unknown>(
+      `/platform/projects/${encodeURIComponent(projectId)}/forks/${encodeURIComponent(sandboxId)}/review`,
+      input
+    );
+    return reviewSchema.parse(data);
   }
 
   /** Delete a standalone project fork. Main and chat workspaces cannot be removed here. */
