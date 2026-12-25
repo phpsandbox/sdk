@@ -42,6 +42,24 @@ describe('PHPSandbox', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('lists project workspaces without connecting to a runtime', async () => {
+    const id = '4d463d96-3d50-41c6-8b4c-4dc565ccb201';
+    const data = [
+      { kind: 'main', sandboxId: 'one' },
+      { kind: 'fork', sandboxId: 'two' },
+    ];
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+      const request = new Request(input);
+      expect(request.url).toBe(`https://api.example.test/v1/platform/projects/${id}/workspaces`);
+      expect(request.method).toBe('GET');
+      return Response.json({ data });
+    });
+    const client = PHPSandbox.rest('hfp_example', 'https://api.example.test/v1', { fetch });
+
+    await expect(client.projects.workspaces(id)).resolves.toEqual(data);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('creates a workspace with the caller’s stable project ID', async () => {
     const input = { projectId: '4d463d96-3d50-41c6-8b4c-4dc565ccb201', title: 'Course' };
     const project = { id: input.projectId, title: input.title, sandboxId: 'sandbox-1' };
