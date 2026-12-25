@@ -33,6 +33,7 @@ const reviewSchema = z.object({
       target: z.string(),
       prepared: z.string(),
       applied: z.boolean(),
+      sync: z.enum(['pending', 'pushed', 'failed']).optional(),
     })
   ),
   patches: z.array(z.object({ repositoryId: z.number().int().positive(), patch: z.string() })).optional(),
@@ -43,6 +44,8 @@ export type ProjectWorkspace = z.infer<typeof workspaceSchema>;
 export type ProjectData = z.infer<typeof projectSchema>;
 
 export interface ProjectCheckoutInput {
+  /** Push the reviewed commit to this branch after every checkout has merged locally. */
+  sync?: boolean;
   setup?: boolean;
   repository: string;
   directory: string;
