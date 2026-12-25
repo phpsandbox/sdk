@@ -282,3 +282,38 @@ describe('explicit runtime transports', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+it('scopes Git reads and writes to the selected checkout without changing the root client', async ({ onTestFinished }) => {
+  const calls: string[] = [];
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+    const request = new Request(input);
+    const url = new URL(request.url);
+    calls.push(url.pathname + url.search);
+    if (request.method === 'POST') {
+      expect(await request.json()).toEqual({
+        directory: 'api',
+        author: 'Example',
+        message: 'Save',
+        branch: 'main',
+        allowEmpty: false,
+      });
+      return Response.json({ data: { ref: 'commit' } });
+    }
+    return Response.json({ data: { initialized: true, clean: true, ref: 'commit', branch: 'main' } });
+  });
+  const notebook = openRestNotebook(notebookData, { fetch });
+  onTestFinished(() => notebook.dispose());
+  const api = notebook.git.inDirectory('api');
+
+  await api.status();
+  await api.checkpoint('Example', 'Save');
+  await notebook.git.status();
+
+  expect(calls).toEqual([
+    '/api/v1/notebooks/notebook-1/runtime',
+    '/api/v1/notebooks/notebook-1/runtime/git/status?directory=api',
+    '/api/v1/notebooks/notebook-1/runtime/git/checkpoints',
+    '/api/v1/notebooks/notebook-1/runtime/git/status',
+  ]);
+  expect(() => notebook.git.inDirectory('../web')).toThrow('single checkout directory');
+});

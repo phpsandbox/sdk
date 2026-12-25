@@ -197,96 +197,88 @@ export interface GitResolveResult {
   message: string;
 }
 
+type GitAction<Input, Output> = Action<Input & { directory?: string }, Output>;
+
 export interface GitActions {
-  'git.checkpoint': Action<{ author: string; message: string; branch: string; allowEmpty?: boolean }, GitRef>;
-  'git.checkout': Action<{ branch: string; create?: boolean }, GitCheckoutResult>;
-  'git.log': Action<{ ref: string }, GitLog[]>;
-  'git.sync': Action<
+  'git.checkpoint': GitAction<{ author: string; message: string; branch: string; allowEmpty?: boolean }, GitRef>;
+  'git.checkout': GitAction<{ branch: string; create?: boolean }, GitCheckoutResult>;
+  'git.log': GitAction<{ ref: string }, GitLog[]>;
+  'git.sync': GitAction<
     { url: string; author: string; ref: string; token?: string; direction?: 'pull' | 'push' | 'both'; force?: boolean },
     GitRef
   >;
-  'git.diff': Action<GitDiffInput, GitDiffPreview>;
-  'git.merge': Action<GitMergeInput, GitMergeResult>;
-  'git.conflicts': Action<object, GitConflictsResult>;
-  'git.resolve': Action<GitResolveInput, GitResolveResult>;
-  'git.review': Action<object, GitReview>;
-  'git.stage': Action<GitIndexInput, GitReview>;
-  'git.unstage': Action<GitIndexInput, GitReview>;
-  'git.revert': Action<GitRevertInput, GitReview>;
-  'git.restore': Action<{ ref: string }, GitRef>;
-  'git.status': Action<object, GitStatus>;
+  'git.diff': GitAction<GitDiffInput, GitDiffPreview>;
+  'git.merge': GitAction<GitMergeInput, GitMergeResult>;
+  'git.conflicts': GitAction<object, GitConflictsResult>;
+  'git.resolve': GitAction<GitResolveInput, GitResolveResult>;
+  'git.review': GitAction<object, GitReview>;
+  'git.stage': GitAction<GitIndexInput, GitReview>;
+  'git.unstage': GitAction<GitIndexInput, GitReview>;
+  'git.revert': GitAction<GitRevertInput, GitReview>;
+  'git.restore': GitAction<{ ref: string }, GitRef>;
+  'git.status': GitAction<object, GitStatus>;
 }
 
-export default class Git {
-  public readonly targets: GitTargetApi;
-
+class GitCheckout {
   constructor(
     protected okra: NotebookInstance,
-    private readonly client: Client
-  ) {
-    this.targets = new GitTargetApi(okra.data.id, client);
-  }
+    private readonly scope: { directory?: string }
+  ) {}
 
   public checkpoint(author: string, message: string, branch = 'main', allowEmpty = false) {
-    return this.okra.invoke('git.checkpoint', { author, message, branch, allowEmpty });
+    return this.okra.invoke('git.checkpoint', { ...this.scope, author, message, branch, allowEmpty });
   }
 
   public checkout(branch: string, create = true) {
-    return this.okra.invoke('git.checkout', { branch, create });
+    return this.okra.invoke('git.checkout', { ...this.scope, branch, create });
   }
 
   public log(ref: string = 'main') {
-    return this.okra.invoke('git.log', { ref });
+    return this.okra.invoke('git.log', { ...this.scope, ref });
   }
 
   public diff(input: GitDiffInput) {
-    return this.okra.invoke('git.diff', this.normalizeRemoteInput(input));
+    return this.okra.invoke('git.diff', { ...this.normalizeRemoteInput(input), ...this.scope });
   }
 
   public merge(input: GitMergeInput) {
-    return this.okra.invoke('git.merge', this.normalizeRemoteInput(input));
+    return this.okra.invoke('git.merge', { ...this.normalizeRemoteInput(input), ...this.scope });
   }
 
   public conflicts() {
-    return this.okra.invoke('git.conflicts', {});
+    return this.okra.invoke('git.conflicts', { ...this.scope });
   }
 
   public abortMerge() {
-    return this.okra.invoke('git.resolve', { action: 'abort' });
+    return this.okra.invoke('git.resolve', { ...this.scope, action: 'abort' });
   }
 
   public continueMerge(author: string, message?: string) {
-    return this.okra.invoke('git.resolve', { action: 'continue', author, message });
+    return this.okra.invoke('git.resolve', { ...this.scope, action: 'continue', author, message });
   }
 
   public review() {
-    return this.okra.invoke('git.review', {});
+    return this.okra.invoke('git.review', { ...this.scope });
   }
 
   public stage(input: GitIndexInput = { all: true }) {
-    return this.okra.invoke('git.stage', input);
+    return this.okra.invoke('git.stage', { ...input, ...this.scope });
   }
 
   public unstage(input: GitIndexInput = { all: true }) {
-    return this.okra.invoke('git.unstage', input);
+    return this.okra.invoke('git.unstage', { ...input, ...this.scope });
   }
 
   public revert(input: GitRevertInput) {
-    return this.okra.invoke('git.revert', input);
-  }
-
-  public async credentials(): Promise<GitCredentials> {
-    const response = await this.client.post<GitCredentials>(`/notebook/${this.okra.data.id}/git/credentials`);
-
-    return response.data;
+    return this.okra.invoke('git.revert', { ...input, ...this.scope });
   }
 
   public restore(ref: string) {
-    return this.okra.invoke('git.restore', { ref });
+    return this.okra.invoke('git.restore', { ...this.scope, ref });
   }
 
   public status() {
-    return this.okra.invoke('git.status', {});
+    return this.okra.invoke('git.status', { ...this.scope });
   }
 
   private normalizeRemoteInput<T extends { notebookId?: string; target?: string; url?: string }>(input: T): T {
@@ -324,6 +316,31 @@ export default class Git {
     url.hash = '';
 
     return url.toString();
+  }
+}
+
+export default class Git extends GitCheckout {
+  public readonly targets: GitTargetApi;
+
+  constructor(
+    okra: NotebookInstance,
+    private readonly client: Client
+  ) {
+    super(okra, {});
+    this.targets = new GitTargetApi(okra.data.id, client);
+  }
+
+  public inDirectory(directory: string): GitCheckout {
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(directory)) {
+      throw new Error('Choose a single checkout directory under the workspace root.');
+    }
+    return new GitCheckout(this.okra, { directory });
+  }
+
+  public async credentials(): Promise<GitCredentials> {
+    const response = await this.client.post<GitCredentials>(`/notebook/${this.okra.data.id}/git/credentials`);
+
+    return response.data;
   }
 }
 

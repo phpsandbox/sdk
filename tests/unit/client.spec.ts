@@ -190,3 +190,26 @@ describe('sandbox Git identity', () => {
     ]);
   });
 });
+
+it('creates and removes a project fork with explicit project and sandbox IDs', async () => {
+  const projectId = '4d463d96-3d50-41c6-8b4c-4dc565ccb201';
+  const requestId = '32ad0c20-18e4-4a56-b119-37161769f098';
+  const calls: string[] = [];
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+    const request = new Request(input);
+    calls.push(request.method + ' ' + new URL(request.url).pathname);
+    if (request.method === 'POST') {
+      expect(await request.json()).toEqual({ requestId });
+      return Response.json({ data: { kind: 'fork', sandboxId: 'fork-one' } });
+    }
+    return new Response(null, { status: 204 });
+  });
+  const client = PHPSandbox.rest('hfp_example', 'https://api.example.test/v1', { fetch });
+  const fork = await client.projects.fork(projectId, requestId);
+  expect(fork).toEqual({ kind: 'fork', sandboxId: 'fork-one' });
+  await client.projects.removeFork(projectId, fork.sandboxId);
+  expect(calls).toEqual([
+    `POST /v1/platform/projects/${projectId}/forks`,
+    `DELETE /v1/platform/projects/${projectId}/forks/fork-one`,
+  ]);
+});
