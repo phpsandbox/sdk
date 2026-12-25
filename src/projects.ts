@@ -7,6 +7,12 @@ const projectSchema = z.object({
   sandboxId: z.string().min(1),
 });
 
+const workspaceSchema = z.object({
+  kind: z.enum(['main', 'fork']),
+  sandboxId: z.string().min(1),
+});
+
+export type ProjectWorkspace = z.infer<typeof workspaceSchema>;
 export type ProjectData = z.infer<typeof projectSchema>;
 
 export interface CreateProjectInput {
@@ -23,6 +29,12 @@ export class ProjectsApi {
   public async get(projectId: string): Promise<ProjectData> {
     const { data } = await this.client.get<unknown>(`/platform/projects/${encodeURIComponent(projectId)}`);
     return projectSchema.parse(data);
+  }
+
+  /** List the project's Main sandbox and provisioned forks without starting them. */
+  public async workspaces(projectId: string): Promise<ProjectWorkspace[]> {
+    const { data } = await this.client.get<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/workspaces`);
+    return workspaceSchema.array().parse(data);
   }
 
   public async create(input: CreateProjectInput): Promise<ProjectData> {
