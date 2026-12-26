@@ -36,6 +36,8 @@ export {
   ProjectsApi,
   type CreateProjectInput,
   type ProjectData,
+  type ProjectVariable,
+  type ProjectVariableInput,
   type ProjectCheckoutInput,
   type ProjectForkReview,
   type ProjectRepository,
