@@ -48,10 +48,27 @@ export interface ProjectCheckoutInput {
   moveRootId?: number;
   /** Push the reviewed commit to this branch after every checkout has merged locally. */
   sync?: boolean;
+  /** Run this checkout's setup. Multiple checkouts may opt in. */
   setup?: boolean;
   repository: string;
   directory: string;
   branch?: string;
+}
+
+const variableSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  repositoryId: z.number().int().positive().nullable(),
+  environments: z.array(z.enum(['development', 'production'])),
+});
+
+export type ProjectVariable = z.infer<typeof variableSchema>;
+export interface ProjectVariableInput {
+  name: string;
+  value: string;
+  /** Omit to share the variable across the project. */
+  repositoryId?: number;
+  environments: Array<'development' | 'production'>;
 }
 
 export interface CreateProjectInput {
@@ -108,6 +125,30 @@ export class ProjectsApi {
       repositories,
     });
     return repositorySchema.array().parse(await this.waitForWorkspace(projectId, data));
+  }
+
+  /** Replace the setup selection on Main and run the selected hooks. An empty list selects manual startup. */
+  public async setup(projectId: string, repositoryIds: number[]): Promise<ProjectRepository[]> {
+    const { data } = await this.client.post<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/setup`, {
+      repositoryIds,
+    });
+    return repositorySchema.array().parse(await this.waitForWorkspace(projectId, data));
+  }
+
+  /** List assignments without returning secret values. */
+  public async variables(projectId: string): Promise<ProjectVariable[]> {
+    const { data } = await this.client.get<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/variables`);
+    return variableSchema.array().parse(data);
+  }
+
+  /** Add a shared or repository-specific variable without replacing existing assignments. */
+  public async addVariable(projectId: string, input: ProjectVariableInput): Promise<ProjectVariable> {
+    const { data } = await this.client.post<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/variables`, input);
+    return variableSchema.parse(data);
+  }
+
+  public async removeVariable(projectId: string, variableId: string): Promise<void> {
+    await this.client.delete(`/platform/projects/${encodeURIComponent(projectId)}/variables/${encodeURIComponent(variableId)}`);
   }
 
   /** Fork Main. Reuse the same request ID when retrying an uncertain response. */

@@ -313,3 +313,37 @@ it('waits for a queued checkout without resubmitting the repositories', async ()
     ['GET', '/v1/platform/projects/project/operations/' + operationId],
   ]);
 });
+
+it('selects multiple setups and returns only variable metadata', async () => {
+  const variable = {
+    id: '4d463d96-3d50-41c6-8b4c-4dc565ccb201',
+    name: 'APP_URL',
+    repositoryId: 7,
+    environments: ['development'],
+  };
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockResolvedValueOnce(Response.json({ data: { ...variable, value: 'redacted' } }))
+    .mockResolvedValueOnce(Response.json({ data: [variable] }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  const { projects } = PHPSandbox.rest('example', 'https://api.example.test/v1', { fetch });
+  await projects.setup('test', [7, 9]);
+  const created = await projects.addVariable('test', {
+    repositoryId: 7,
+    name: 'APP_URL',
+    environments: ['development'],
+    value: 'https://example.test',
+  });
+  expect(created).toEqual(variable);
+  expect(await projects.variables('test')).toEqual([variable]);
+  await projects.removeVariable('test', created.id);
+  const requests = fetch.mock.calls.map(([input, init]) => new Request(input, init));
+  expect(await requests[0].json()).toEqual({ repositoryIds: [7, 9] });
+  expect(requests.map((request) => [request.method, new URL(request.url).pathname])).toEqual([
+    ['POST', '/v1/platform/projects/test/setup'],
+    ['POST', '/v1/platform/projects/test/variables'],
+    ['GET', '/v1/platform/projects/test/variables'],
+    ['DELETE', '/v1/platform/projects/test/variables/' + variable.id],
+  ]);
+});
