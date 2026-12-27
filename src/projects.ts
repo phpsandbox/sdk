@@ -1,8 +1,34 @@
 import { integrationId, type IntegrationReference } from './integrations/account.js';
+import { RemoteError } from './errors/index.js';
 import { ProjectIntegrations } from './integrations/project.js';
 import { z } from 'zod';
 import { stepSchema, type NextStep, type MutationResult } from './environment.js';
 import type { Client, NotebookInstance } from './index.js';
+
+const checkoutDirectory = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/);
+const workspaceFailureSchema = z.object({
+  operationId: z.uuid(),
+  sandboxId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
+  stage: z.enum(['checkout', 'environment', 'configuration', 'services', 'up']),
+  directories: checkoutDirectory.array(),
+  setupPending: checkoutDirectory.array(),
+  directory: checkoutDirectory.optional(),
+  name: z.string().min(1).optional(),
+  exitCode: z.number().int().optional(),
+  missing: z.array(z.object({ directory: checkoutDirectory, name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/) })).optional(),
+  nextSteps: stepSchema.array().optional(),
+});
+
+export type WorkspaceFailure = z.infer<typeof workspaceFailureSchema>;
+
+/** Read the verified progress of a failed repository operation without replaying it. */
+export function workspaceFailure(error: unknown): WorkspaceFailure | undefined {
+  if (!RemoteError.is(error) || error.source !== 'platform') {
+    return undefined;
+  }
+
+  return workspaceFailureSchema.safeParse(error.details).data;
+}
 
 const projectSchema = z.object({
   id: z.string().uuid(),

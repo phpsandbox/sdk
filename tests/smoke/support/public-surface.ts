@@ -13,6 +13,7 @@ export const sdkRuntimeExports = {
   CustomerRuntime: 'customers.contracts',
   ProjectCustomers: 'customers.contracts',
   ProjectsApi: 'projects.contracts',
+  workspaceFailure: 'projects.contracts',
   customerModeSchema: 'customers.contracts',
   customerSchema: 'customers.contracts',
   PaymentsApi: 'payments.provider',
