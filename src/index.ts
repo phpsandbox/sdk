@@ -1,3 +1,5 @@
+import { NotebookEnvironment, normalizeNotebookSecretInputs } from './environment.js';
+export type { MutationResult, NextStep, NotebookEnvironment } from './environment.js';
 import { AppRuntime, resolveAppConfiguration, type AppRuntimeOptions } from './app.js';
 export { AppRuntime };
 export type { AppRuntimeOptions };
@@ -506,17 +508,6 @@ export interface NotebookMailListOptions {
   page?: number;
 }
 
-function normalizeNotebookSecretInputs(input: UpsertNotebookSecretsInput): UpsertNotebookSecretItemInput[] {
-  if (Array.isArray(input)) {
-    return input;
-  }
-
-  return Object.entries(input).map(([name, value]) => ({
-    name,
-    ...(typeof value === 'string' ? { value } : value),
-  }));
-}
-
 class NotebookApi {
   public constructor(private readonly client: Client) {}
 
@@ -865,6 +856,7 @@ export class NotebookInstance {
   public readonly desktop: Desktop;
   public readonly config: Config;
   public readonly secrets: NotebookSecrets;
+  public readonly env: NotebookEnvironment;
   public readonly integrations: SandboxIntegrationApi;
   public readonly preview: NotebookPreview;
   public readonly mail: NotebookMail;
@@ -931,6 +923,7 @@ export class NotebookInstance {
     this.desktop = new Desktop(this);
     this.config = new Config(this);
     this.secrets = new NotebookSecrets(client, this.data.id);
+    this.env = new NotebookEnvironment(client, this.data.id);
     this.integrations = new SandboxIntegrationApi(this.data.id, client);
     this.preview = new NotebookPreview(client, this.data.id);
     this.mail = new NotebookMail(client, this.data.id);

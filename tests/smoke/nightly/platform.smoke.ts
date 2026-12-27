@@ -138,10 +138,11 @@ describe.sequential('production platform API contract', () => {
     const name = `SDK_SMOKE_${fixture!.sandbox.data.id.toUpperCase()}`;
     const cleanup = fixture!.resources.register(`secret ${name}`, () => fixture!.sandbox.secrets.delete(name));
 
-    const created = await operation('create notebook secret', () => fixture!.sandbox.secrets.set(name, 'smoke-secret-value'));
+    const created = await operation('create notebook secret', () => fixture!.sandbox.env.set(name, 'smoke-secret-value'));
     const secrets = await operation('list notebook secrets', () => fixture!.sandbox.secrets.list());
 
-    expect(created.name).toBe(name);
+    expect(created.data.name).toBe(name);
+    expect(JSON.stringify(created)).not.toContain('smoke-secret-value');
     expect(secrets.some((secret) => secret.name === name)).toBe(true);
     expect(JSON.stringify(secrets)).not.toContain('smoke-secret-value');
 

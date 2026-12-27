@@ -84,6 +84,7 @@ export const notebookSurface = {
   destroy: 'notebook.lifecycle',
   desktop: 'desktop',
   dispose: 'notebook.lifecycle',
+  env: 'secrets',
   exec: 'shell.exec',
   files: 'filesystem.basic',
   fork: 'notebook.fork',
@@ -288,6 +289,12 @@ export const runtimeFacadeSurfaces = {
     stop: 'repl',
     write: 'repl',
   } satisfies SurfaceCoverage<sdk.NotebookInstance['repl']>,
+  env: {
+    delete: 'secrets',
+    list: 'secrets',
+    set: 'secrets',
+    setMany: 'secrets',
+  } satisfies SurfaceCoverage<sdk.NotebookInstance['env']>,
   secrets: {
     delete: 'secrets',
     list: 'secrets',
