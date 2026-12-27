@@ -61,7 +61,19 @@ export class RuntimeLogs {
 }
 
 export class RuntimePorts {
-  public constructor(private readonly ports: Ports) {}
+  public constructor(
+    private readonly ports: Ports,
+    private readonly notebook: NotebookInstance
+  ) {}
+  public expose(port: number, options: { persist?: boolean } = {}) {
+    return this.notebook.invoke('ports.expose', { port, ...options });
+  }
+  public unexpose(port: number) {
+    return this.notebook.invoke('ports.unexpose', { port });
+  }
+  public setDefault(port: number) {
+    return this.notebook.invoke('ports.default', { port });
+  }
 
   public list(): Promise<PortInfo[]> {
     return this.ports.list();
@@ -85,7 +97,7 @@ export default class Runtime {
     const telemetry = new RuntimeTelemetry(notebook);
     this.metrics = new RuntimeMetrics(new Metrics(notebook, telemetry));
     this.logs = new RuntimeLogs(new Logs(notebook, telemetry));
-    this.ports = new RuntimePorts(new Ports(notebook, telemetry));
+    this.ports = new RuntimePorts(new Ports(notebook, telemetry), notebook);
   }
 
   public setPhpVersion(version: string): Promise<{ version: string }> {

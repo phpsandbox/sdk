@@ -1,10 +1,19 @@
-import { Action, Disposable, NotebookInstance } from './index.js';
+import { type MutationResult, Action, Disposable, NotebookInstance } from './index.js';
 import { nanoid } from 'nanoid';
 import { once } from './utils/promise.js';
 
 export type NotebookServiceKind = 'app' | 'web' | 'cache' | 'task';
-export type NotebookServiceSource = 'built_in' | 'setup_task';
-export type NotebookServiceState = 'running' | 'starting' | 'stopping' | 'backoff' | 'exited' | 'fatal' | 'stopped' | 'unknown';
+export type NotebookServiceSource = 'built_in' | 'setup_task' | 'sidecar';
+export type NotebookServiceState =
+  | 'available'
+  | 'running'
+  | 'starting'
+  | 'stopping'
+  | 'backoff'
+  | 'exited'
+  | 'fatal'
+  | 'stopped'
+  | 'unknown';
 
 export const notebookBuiltinServices = ['redis'] as const;
 export type NotebookBuiltinServiceName = (typeof notebookBuiltinServices)[number];
@@ -23,6 +32,10 @@ export interface NotebookServiceStatus {
   running: boolean;
   pid: number | null;
   uptimeSeconds: number | null;
+  requiredBy?: string[];
+  override?: boolean;
+  serviceName?: string;
+  restartRequired?: boolean;
 }
 
 export interface ServiceLogEventData {
@@ -39,6 +52,7 @@ export type ServiceEvents = ServiceLogEventData & {
 };
 
 export interface ServiceLogsInput {
+  process?: boolean;
   name: NotebookServiceName;
   tail?: number;
   follow?: boolean;
@@ -48,6 +62,11 @@ export interface ServiceLogsInput {
 export type NotebookServiceCommand = string | string[];
 
 export interface ServiceActions {
+  'service.inspect': Action<{ processes?: boolean }, NotebookServiceStatus[]>;
+  'service.manage': Action<
+    { name: string; operation: 'start' | 'stop' | 'restart' | 'reset'; persist?: boolean; process?: boolean },
+    MutationResult<NotebookServiceStatus>
+  >;
   'service.list': Action<{}, NotebookServiceStatus[]>;
   'service.run': Action<
     { name: NotebookServiceName; command?: NotebookServiceCommand; persist?: boolean },
@@ -69,22 +88,19 @@ export interface ServiceLogOptions {
   follow?: false;
 }
 
-export default class Services {
-  constructor(protected okra: NotebookInstance) {}
-
+class ManagedPrograms {
+  constructor(
+    protected okra: NotebookInstance,
+    private readonly process: boolean
+  ) {}
   public list() {
-    return this.okra.invoke('service.list');
+    return this.okra.invoke('service.inspect', { processes: this.process });
   }
-
-  public run(name: NotebookServiceName, command?: NotebookServiceCommand) {
-    return this.okra.invoke('service.run', {
-      name,
-      command,
-    });
+  protected manage(name: string, operation: 'start' | 'stop' | 'restart' | 'reset', options: { persist?: boolean } = {}) {
+    return this.okra.invoke('service.manage', { name, operation, ...options, ...(this.process ? { process: true } : {}) });
   }
-
-  public stop(name: NotebookServiceName) {
-    return this.okra.invoke('service.stop', { name });
+  public restart(name: string) {
+    return this.manage(name, 'restart');
   }
 
   public logs(name: NotebookServiceName, options: ServiceLogStreamOptions): ReadableStream<string>;
@@ -101,6 +117,7 @@ export default class Services {
       .invoke('service.logs', {
         name,
         tail: options.tail,
+        ...(this.process ? { process: true } : {}),
       })
       .then((response) => {
         if (!('output' in response)) {
@@ -173,6 +190,7 @@ export default class Services {
           .invoke('service.logs', {
             name,
             tail: options.tail,
+            ...(this.process ? { process: true } : {}),
             follow: true,
             id,
           })
@@ -184,5 +202,41 @@ export default class Services {
         return stop().then(() => undefined);
       },
     });
+  }
+}
+
+export class Processes extends ManagedPrograms {
+  constructor(notebook: NotebookInstance) {
+    super(notebook, true);
+  }
+  public start(name: string) {
+    return this.manage(name, 'start');
+  }
+  public stop(name: string) {
+    return this.manage(name, 'stop');
+  }
+}
+
+export default class Services extends ManagedPrograms {
+  constructor(notebook: NotebookInstance) {
+    super(notebook, false);
+  }
+  public start(name: string, options: { persist?: boolean } = {}) {
+    return this.manage(name, 'start', options);
+  }
+  public reset(name: string) {
+    return this.manage(name, 'reset');
+  }
+  public run(name: NotebookServiceName, command?: NotebookServiceCommand) {
+    return this.okra.invoke('service.run', { name, command });
+  }
+  public stop(name: NotebookServiceName, options: { persist?: boolean }): Promise<MutationResult<NotebookServiceStatus>>;
+  public stop(name: NotebookServiceName): Promise<NotebookServiceStatus>;
+  public async stop(name: NotebookServiceName, options?: { persist?: boolean }) {
+    if (options === undefined && !['redis', 'mysql', 'docker'].includes(name)) {
+      return this.okra.invoke('service.stop', { name });
+    }
+    const result = await this.manage(name, 'stop', options);
+    return options === undefined ? result.data : result;
   }
 }

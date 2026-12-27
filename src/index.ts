@@ -13,10 +13,11 @@ import { LogEvents } from './log.js';
 import Runtime, { type PortInfo, type RuntimeActions, type RuntimeEvents } from './runtime.js';
 import Repl, { ReplActions, ReplEvents } from './repl.js';
 import Shell, { ShellEvents, ShellActions, type ProcessResult, type ShellProcess } from './shell.js';
-import Services, { ServiceActions, ServiceEvents } from './services.js';
+import Services, { Processes, ServiceActions, ServiceEvents } from './services.js';
 import Desktop, { type DesktopActions } from './desktop.js';
 export type { NotebookDesktopState, NotebookDesktopViewer } from './desktop.js';
-import Config, { ConfigActions } from './config.js';
+import { nanoid } from 'nanoid';
+import Config, { ConfigActions, type ConfigEvents, type UpOptions, type UpResult } from './config.js';
 import { Transport } from './socket/index.js';
 import EventManager, { EventDispatcher } from './events/index.js';
 import Git, { GitActions, type GitSyncAuthor } from './git.js';
@@ -31,11 +32,18 @@ import { IntegrationApi, SandboxIntegrationApi } from './integrations/index.js';
 import { authenticatedRequest } from './http.js';
 import { PaymentsApi } from './payments.js';
 import { CustomersApi } from './customers.js';
-import { ProjectsApi } from './projects.js';
+import { ProjectsApi, type MergeOptions } from './projects.js';
 export * from './customers.js';
 export * from './payments.js';
 export {
   ProjectsApi,
+  type Project,
+  type ProjectSandboxRef,
+  type PublishSource,
+  type MergeOptions,
+  type SandboxReference,
+  type RepositoryInput,
+  type ProjectVariableOptions,
   type CreateProjectInput,
   type ProjectData,
   type ProjectVariable,
@@ -119,7 +127,18 @@ export type {
   ServiceLogOptions,
   ServiceLogStreamOptions,
 } from './services.js';
-export type { ConfigPortMapping, ProjectConfig } from './config.js';
+export type {
+  ConfigPortMapping,
+  ProjectConfig,
+  ConfigSelection,
+  ConfigPlan,
+  ApplyConfigOptions,
+  UpOptions,
+  UpOutput,
+  UpResult,
+  RepositoryConfig,
+  MissingVariable,
+} from './config.js';
 export { PHPSandboxError, RemoteError, TransportError } from './errors/index.js';
 export type {
   HttpResponseDiagnostics,
@@ -257,6 +276,7 @@ export type Events = TerminalEvents &
   ComposerEvents &
   LogEvents &
   ServiceEvents &
+  ConfigEvents &
   NotebookEvents &
   ReplEvents &
   ShellEvents &
@@ -529,10 +549,10 @@ class NotebookApi {
     return new NotebookInstance(response.data, this.client);
   }
 
-  public async get(id: string): Promise<NotebookInstance> {
+  public async get(id: string, context?: { projectId: string }): Promise<NotebookInstance> {
     const response = await this.client.get<NotebookData>(`/notebook/${id}`);
 
-    return new NotebookInstance(response.data, this.client);
+    return new NotebookInstance(response.data, this.client, context?.projectId);
   }
 
   public open(data: NotebookData): NotebookInstance {
@@ -852,7 +872,11 @@ export class NotebookInstance {
   public readonly repl: Repl;
   private readonly shell: Shell;
   public readonly git: Git;
+  public readonly processes: Processes;
   public readonly services: Services;
+  public get ports() {
+    return this.runtime.ports;
+  }
   public readonly desktop: Desktop;
   public readonly config: Config;
   public readonly secrets: NotebookSecrets;
@@ -877,7 +901,8 @@ export class NotebookInstance {
 
   public constructor(
     public readonly data: NotebookData,
-    protected client: Client
+    protected client: Client,
+    private readonly projectId?: string
   ) {
     const runtimeUrlProvider = client.options.runtimeUrlProvider;
 
@@ -920,13 +945,31 @@ export class NotebookInstance {
     this.shell = new Shell(this);
     this.git = new Git(this, client);
     this.services = new Services(this);
+    this.processes = new Processes(this);
     this.desktop = new Desktop(this);
-    this.config = new Config(this);
+    this.config = new Config(this, projectId ? { client, projectId } : undefined);
     this.secrets = new NotebookSecrets(client, this.data.id);
-    this.env = new NotebookEnvironment(client, this.data.id);
+    this.env = new NotebookEnvironment(client, this.data.id, this);
     this.integrations = new SandboxIntegrationApi(this.data.id, client);
     this.preview = new NotebookPreview(client, this.data.id);
     this.mail = new NotebookMail(client, this.data.id);
+  }
+
+  public up(options?: UpOptions): Promise<UpResult[]>;
+  public up(name: string, options?: UpOptions): Promise<UpResult[]>;
+  public up(options: { directory?: string; list: true }): Promise<Array<Pick<UpResult, 'directory' | 'name'>>>;
+  public async up(input: string | (UpOptions & { list?: boolean }) = {}, options: UpOptions = {}) {
+    const { onOutput, ...args } = typeof input === 'string' ? { ...options, name: input } : input;
+    if (onOutput && this.runtimeTransport === 'rest') {
+      throw new Error('Streaming setup output requires the realtime transport.');
+    }
+    const id = onOutput ? nanoid() : undefined;
+    const subscription = id && onOutput ? this.listen(`config.output.${id}`, onOutput) : undefined;
+    try {
+      return await this.invoke('config.up', id ? { ...args, id } : args, { timeout: 30 * 60_000 });
+    } finally {
+      subscription?.dispose();
+    }
   }
 
   public async ready(): Promise<NotebookInitSuccessResult> {
@@ -965,7 +1008,46 @@ export class NotebookInstance {
     return this.data;
   }
 
-  public async fork(input: Partial<ForkNotebookInput> = {}): Promise<NotebookInstance> {
+  private managedProject() {
+    if (!this.projectId) {
+      throw new Error('Open a sandbox in its project to review or merge changes.');
+    }
+    return this.projectId;
+  }
+
+  public async review(options: MergeOptions = {}) {
+    const projectId = this.managedProject();
+    const review = await this.client.projects.reviewFork(projectId, this.data.id, options);
+    const id = review.id;
+    return { ...review, merge: () => this.client.projects.mergeFork(projectId, this.data.id, id) };
+  }
+
+  public get merge() {
+    const resolve = (action: 'continue' | 'abort') =>
+      this.client.projects.resolveMerge(this.managedProject(), this.data.id, action);
+    return Object.assign(
+      async (options: MergeOptions = {}) => {
+        const review = await this.review(options);
+        if (review.status === 'conflicted' && !review.incoming) {
+          return review;
+        }
+        return review.merge();
+      },
+      { continue: () => resolve('continue'), abort: () => resolve('abort') }
+    );
+  }
+
+  public async fork(input: Partial<ForkNotebookInput> & { requestId?: string } = {}): Promise<NotebookInstance> {
+    if (this.projectId) {
+      if (input.git) {
+        throw new Error('Project forks inherit their Git configuration.');
+      }
+      return this.client.projects.forkSandbox(this.projectId, this.data.id, input.requestId);
+    }
+    if (input.requestId !== undefined) {
+      throw new Error('A fork request ID requires a project sandbox.');
+    }
+
     const response = await this.client.post<NotebookData>(`/notebook/${this.data.id}/fork`, input);
 
     return new NotebookInstance(response.data, this.client);

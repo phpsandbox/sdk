@@ -1,5 +1,7 @@
+import { ProjectIntegrations } from './integrations/project.js';
 import { z } from 'zod';
-import type { Client } from './index.js';
+import { stepSchema, type NextStep, type MutationResult } from './environment.js';
+import type { Client, NotebookInstance } from './index.js';
 
 const projectSchema = z.object({
   id: z.string().uuid(),
@@ -19,14 +21,26 @@ const repositorySchema = z.object({
   branch: z.string().min(1),
   isSyncEnabled: z.boolean(),
   setup: z.boolean().optional(),
+  present: z.boolean().optional(),
+  setupPending: z.boolean().optional(),
 });
 
 const reviewSchema = z.object({
   id: z.string().uuid(),
-  state: z.enum(['review', 'applying', 'merged']),
+  state: z.enum(['review', 'applying', 'merged', 'conflicted', 'aborted']),
+  status: z.enum(['conflicted', 'merged', 'aborted']).optional(),
+  sourceId: z.string().optional(),
+  destinationId: z.string().optional(),
+  squash: z.boolean().optional(),
+  incoming: z.boolean().optional(),
+  conflicts: z.array(z.object({ directory: z.string(), paths: z.array(z.string()) })).optional(),
+  nextSteps: stepSchema.array().optional(),
+  setupError: z.string().optional(),
   changes: z.array(
     z.object({
-      repositoryId: z.number().int().positive(),
+      repositoryId: z.number().int().positive().nullable(),
+      bootstrap: z.boolean().optional(),
+      head: z.string().optional(),
       directory: z.string(),
       ref: z.string(),
       source: z.string(),
@@ -36,8 +50,11 @@ const reviewSchema = z.object({
       sync: z.enum(['pending', 'pushed', 'failed']).optional(),
     })
   ),
-  patches: z.array(z.object({ repositoryId: z.number().int().positive(), patch: z.string() })).optional(),
+  patches: z.array(z.object({ repositoryId: z.number().int().positive().nullable(), patch: z.string() })).optional(),
 });
+export type MergeOptions =
+  | { into?: SandboxReference; from?: never; squash?: boolean }
+  | { from: SandboxReference; into?: never; squash?: never };
 export type ProjectForkReview = z.infer<typeof reviewSchema>;
 export type ProjectRepository = z.infer<typeof repositorySchema>;
 export type ProjectWorkspace = z.infer<typeof workspaceSchema>;
@@ -46,7 +63,7 @@ export type ProjectData = z.infer<typeof projectSchema>;
 export interface ProjectCheckoutInput {
   /** Move this existing root repository into directory, preserving its branch and sync setting. */
   moveRootId?: number;
-  /** Push the reviewed commit to this branch after every checkout has merged locally. */
+  /** @deprecated Automatic pushes are retired. Use explicit push instead. */
   sync?: boolean;
   /** Run this checkout's setup. Multiple checkouts may opt in. */
   setup?: boolean;
@@ -71,22 +88,233 @@ export interface ProjectVariableInput {
   environments: Array<'development' | 'production'>;
 }
 
+export type RepositoryInput = string | { repository: string; directory?: string; branch?: string };
+export type SandboxReference = string | ProjectSandboxRef | NotebookInstance;
+
 export interface CreateProjectInput {
+  repositories?: RepositoryInput[];
   /** Stable client-generated UUID. Reuse it when checking an uncertain result. */
-  projectId: string;
+  projectId?: string;
   title: string;
   template?: string;
 }
 
+export interface ProjectVariableOptions {
+  directory?: string;
+  environments?: ProjectVariableInput['environments'];
+}
+
+const variableMutation = z.object({ data: variableSchema, nextSteps: stepSchema.array().optional() });
+const variableRemoval = z.object({ data: z.null().optional(), nextSteps: stepSchema.array().optional() });
+
+class ProjectEnvironment {
+  public constructor(
+    private readonly client: Client,
+    private readonly projectId: string
+  ) {}
+
+  public list() {
+    return this.client.projects.variables(this.projectId);
+  }
+
+  public async set(name: string, value: string, options: ProjectVariableOptions = {}): Promise<MutationResult<ProjectVariable>> {
+    const response = await this.client.put<unknown>(`/platform/projects/${this.projectId}/variables`, {
+      name,
+      value,
+      directory: options.directory,
+      environments: options.environments ?? ['development'],
+    });
+    return variableMutation.parse(response);
+  }
+
+  public async delete(id: string): Promise<MutationResult<null>> {
+    const response = await this.client.delete<unknown>(
+      `/platform/projects/${this.projectId}/variables/${z.uuid().parse(id)}?nextSteps=1`
+    );
+    return { ...variableRemoval.parse(response), data: null };
+  }
+}
+
+export interface ProjectSandboxRef {
+  readonly id: string;
+  fork(options?: { requestId?: string }): Promise<NotebookInstance>;
+  open(): Promise<NotebookInstance>;
+}
+
+export function sandboxIdOf(sandbox: SandboxReference): string {
+  if (typeof sandbox === 'string') {
+    return sandbox;
+  }
+  return 'data' in sandbox ? sandbox.data.id : sandbox.id;
+}
+
+const repositoryMutation = z.object({ data: repositorySchema, nextSteps: stepSchema.array().optional() });
+const batchMutation = repositoryMutation.extend({ data: repositorySchema.array().min(1) });
+
+export class ProjectRepositories {
+  public constructor(
+    private readonly client: Client,
+    private readonly project: Pick<ProjectData, 'id' | 'sandboxId'>
+  ) {}
+
+  public list() {
+    return this.client.projects.repositories(this.project.id);
+  }
+
+  public async add(
+    repository: string,
+    options: { sandbox?: SandboxReference; branch?: string; directory?: string; up?: boolean; allowRestart?: boolean } = {}
+  ): Promise<MutationResult<ProjectRepository>> {
+    const entry =
+      options.branch || options.directory ? { repository, branch: options.branch, directory: options.directory } : repository;
+    const result = await this.addMany([entry], options);
+    const record = result.data[0];
+    if (!record) {
+      throw new Error('The checkout response is missing its repository.');
+    }
+    return { ...result, data: record };
+  }
+
+  public async addMany(
+    repositories: RepositoryInput[],
+    options: { sandbox?: SandboxReference; up?: boolean; allowRestart?: boolean } = {}
+  ): Promise<MutationResult<ProjectRepository[]>> {
+    const response = await this.client.post<unknown>(`/platform/projects/${this.project.id}/repositories/add`, {
+      sandboxId: sandboxIdOf(options.sandbox ?? this.project.sandboxId),
+      repositories,
+      up: options.up,
+      allowRestart: options.allowRestart,
+    });
+    return batchMutation.parse(await waitForWorkspace(this.client, this.project.id, response));
+  }
+
+  public async track(
+    directory: string,
+    options: { sandbox?: SandboxReference } = {}
+  ): Promise<MutationResult<ProjectRepository>> {
+    const result = await this.client.post<unknown>(`/platform/projects/${this.project.id}/repositories/track`, {
+      directory,
+      sandboxId: sandboxIdOf(options.sandbox ?? this.project.sandboxId),
+    });
+    return repositoryMutation.parse(result);
+  }
+
+  public async untrack(directory: string): Promise<MutationResult<null>> {
+    const path = z
+      .string()
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/)
+      .parse(directory);
+    const response = await this.client.delete<unknown>(`/platform/projects/${this.project.id}/repositories/${path}`);
+    return { ...variableRemoval.parse(response), data: null };
+  }
+}
+
+export type PublishSource =
+  | { from?: SandboxReference; commit?: never; revision?: never }
+  | { from?: never; commit: string; revision?: never }
+  | { from?: never; commit?: never; revision: string };
+
+export class Project implements ProjectData {
+  readonly #client: Client;
+  public readonly id: string;
+  public readonly title: string;
+  public readonly sandboxId: string;
+
+  public readonly nextSteps?: NextStep[];
+
+  public constructor(client: Client, data: ProjectData, nextSteps?: NextStep[]) {
+    if (nextSteps) {
+      this.nextSteps = nextSteps;
+    }
+    this.#client = client;
+    this.id = data.id;
+    this.title = data.title;
+    this.sandboxId = data.sandboxId;
+  }
+
+  /** Review the selected source. Only an explicit approval starts a release. */
+  public get applications() {
+    const publisher = this.#client.publications.forProject(this.id);
+    return {
+      get: (name: string) => ({
+        publish: async (source: PublishSource = {}) => {
+          const configuration = await publisher.configuration();
+          const matches = configuration.apps.filter(
+            (app) =>
+              app.id === name || app.name.toLowerCase() === name.toLowerCase() || app.routing?.managedAddress?.slug === name
+          );
+          const app = matches[0];
+          if (!app || matches.length !== 1) {
+            throw new Error('Select a unique configured application by name or ID.');
+          }
+          const plan = await publisher.prepare({
+            appIds: [app.id],
+            expectedRevision: configuration.revision,
+            ...(source.from !== undefined ? { sourceSandboxId: sandboxIdOf(source.from) } : {}),
+            ...(source.commit !== undefined ? { commit: source.commit } : {}),
+            ...(source.revision !== undefined ? { sourceRevisionId: source.revision } : {}),
+          });
+          const { id, proposal, ready } = plan.review;
+          return {
+            ...plan,
+            approve: async () => {
+              if (!ready) {
+                throw new Error('Resolve the publishing blockers and review again.');
+              }
+              return publisher.publish({ reviewId: id, proposal, appIds: [app.id] });
+            },
+          };
+        },
+      }),
+    };
+  }
+
+  public get integrations() {
+    return new ProjectIntegrations(this.#client, this.id);
+  }
+  public get repositories() {
+    return new ProjectRepositories(this.#client, this);
+  }
+
+  public get env() {
+    return new ProjectEnvironment(this.#client, this.id);
+  }
+
+  public get main(): ProjectSandboxRef {
+    return {
+      id: this.sandboxId,
+      fork: (options) => this.#client.projects.forkSandbox(this.id, this.sandboxId, options?.requestId),
+      open: () => this.#client.notebook.get(this.sandboxId, { projectId: this.id }),
+    };
+  }
+}
+
 const operationSchema = z.object({ operationId: z.string().uuid() });
+
+async function waitForWorkspace(client: Client, projectId: string, initial: { data: unknown }) {
+  const operation = operationSchema.safeParse(initial.data);
+  if (!operation.success) {
+    return initial;
+  }
+  const path = `/platform/projects/${encodeURIComponent(projectId)}/operations/${operation.data.operationId}`;
+  const deadline = Date.now() + 30 * 60_000;
+  while (Date.now() < deadline) {
+    const response = await client.get<unknown>(path);
+    if (!operationSchema.safeParse(response.data).success) {
+      return response;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+  throw new Error('Workspace preparation is taking longer than expected. Check the project before retrying.');
+}
 
 export class ProjectsApi {
   public constructor(private readonly client: Client) {}
 
   /** Look up the compute sandbox for a product workspace without starting it. */
-  public async get(projectId: string): Promise<ProjectData> {
+  public async get(projectId: string): Promise<Project> {
     const { data } = await this.client.get<unknown>(`/platform/projects/${encodeURIComponent(projectId)}`);
-    return projectSchema.parse(data);
+    return new Project(this.client, projectSchema.parse(data));
   }
 
   /** List the project's Main sandbox and provisioned forks without starting them. */
@@ -96,27 +324,10 @@ export class ProjectsApi {
   }
 
   /** List linked repositories and their checkout directories, including the root (.). */
-  public async repositories(projectId: string): Promise<ProjectRepository[]> {
-    const { data } = await this.client.get<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/repositories`);
+  public async repositories(projectId: string, sandboxId?: string): Promise<ProjectRepository[]> {
+    const query = sandboxId ? '?sandboxId=' + encodeURIComponent(sandboxId) : '';
+    const { data } = await this.client.get<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/repositories` + query);
     return repositorySchema.array().parse(data);
-  }
-
-  private async waitForWorkspace(projectId: string, initial: unknown): Promise<unknown> {
-    const operation = operationSchema.safeParse(initial);
-    if (!operation.success) {
-      return initial;
-    }
-
-    const path = `/platform/projects/${encodeURIComponent(projectId)}/operations/${operation.data.operationId}`;
-    const deadline = Date.now() + 30 * 60_000;
-    while (Date.now() < deadline) {
-      const { data } = await this.client.get<unknown>(path);
-      if (!operationSchema.safeParse(data).success) {
-        return data;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 3000));
-    }
-    throw new Error('Workspace preparation is taking longer than expected. Check the project before retrying.');
   }
 
   /** Attach GitHub repositories and wait for workspace setup. */
@@ -124,7 +335,7 @@ export class ProjectsApi {
     const { data } = await this.client.post<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/repositories`, {
       repositories,
     });
-    return repositorySchema.array().parse(await this.waitForWorkspace(projectId, data));
+    return repositorySchema.array().parse((await waitForWorkspace(this.client, projectId, { data })).data);
   }
 
   /** Replace the setup selection on Main and run the selected hooks. An empty list selects manual startup. */
@@ -132,7 +343,7 @@ export class ProjectsApi {
     const { data } = await this.client.post<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/setup`, {
       repositoryIds,
     });
-    return repositorySchema.array().parse(await this.waitForWorkspace(projectId, data));
+    return repositorySchema.array().parse((await waitForWorkspace(this.client, projectId, { data })).data);
   }
 
   /** List assignments without returning secret values. */
@@ -152,16 +363,43 @@ export class ProjectsApi {
   }
 
   /** Fork Main. Reuse the same request ID when retrying an uncertain response. */
-  public async fork(projectId: string, requestId: string) {
+  public async fork(projectId: string, requestId: string, sourceSandboxId?: string) {
     const { data } = await this.client.post<unknown>(`/platform/projects/${encodeURIComponent(projectId)}/forks`, {
       requestId: z.string().uuid().parse(requestId),
+      sourceSandboxId,
     });
-    return workspaceSchema.extend({ kind: z.literal('fork') }).parse(await this.waitForWorkspace(projectId, data));
+    return workspaceSchema
+      .extend({ kind: z.literal('fork') })
+      .parse((await waitForWorkspace(this.client, projectId, { data })).data);
+  }
+
+  /** Apply existing project grants to a newly registered project sandbox. */
+  public async inheritIntegrations(projectId: string, sandboxId: string): Promise<void> {
+    const result = await this.client.post<unknown>('/projects/' + encodeURIComponent(projectId) + '/integrations/inherit', {
+      sandboxId,
+    });
+    z.object({ sandboxId: z.literal(sandboxId) }).parse(result.data);
+  }
+
+  public async forkSandbox(projectId: string, sourceSandboxId: string, requestId: string = crypto.randomUUID()) {
+    try {
+      const fork = await this.fork(projectId, requestId, sourceSandboxId);
+      return await this.client.notebook.get(fork.sandboxId, { projectId });
+    } catch (error) {
+      if (error instanceof Error) {
+        Object.assign(error, { requestId });
+      }
+      throw error;
+    }
   }
 
   /** Inspect a standalone fork before approving its changes. */
-  public async reviewFork(projectId: string, sandboxId: string): Promise<ProjectForkReview> {
-    return this.forkReview(projectId, sandboxId, {});
+  public async reviewFork(projectId: string, sandboxId: string, options: MergeOptions = {}): Promise<ProjectForkReview> {
+    return this.forkReview(projectId, sandboxId, {
+      ...(options.into !== undefined ? { into: sandboxIdOf(options.into) } : {}),
+      ...(options.from !== undefined ? { from: sandboxIdOf(options.from) } : {}),
+      ...(options.squash !== undefined ? { squash: options.squash } : {}),
+    });
   }
 
   /** Approve the exact review or resume it after an interrupted merge. */
@@ -169,7 +407,15 @@ export class ProjectsApi {
     return this.forkReview(projectId, sandboxId, { reviewId: z.string().uuid().parse(reviewId) });
   }
 
-  private async forkReview(projectId: string, sandboxId: string, input: { reviewId?: string }) {
+  public async resolveMerge(projectId: string, sandboxId: string, action: 'continue' | 'abort') {
+    return this.forkReview(projectId, sandboxId, { action });
+  }
+
+  private async forkReview(
+    projectId: string,
+    sandboxId: string,
+    input: { reviewId?: string; from?: string; into?: string; squash?: boolean; action?: 'continue' | 'abort' }
+  ) {
     const { data } = await this.client.post<unknown>(
       `/platform/projects/${encodeURIComponent(projectId)}/forks/${encodeURIComponent(sandboxId)}/review`,
       input
@@ -182,8 +428,19 @@ export class ProjectsApi {
     await this.client.delete(`/platform/projects/${encodeURIComponent(projectId)}/forks/${encodeURIComponent(sandboxId)}`);
   }
 
-  public async create(input: CreateProjectInput): Promise<ProjectData> {
-    const { data } = await this.client.post<unknown>('/platform/projects', input);
-    return projectSchema.parse(data);
+  public async create(input: CreateProjectInput): Promise<Project> {
+    const projectId = input.projectId ?? crypto.randomUUID();
+    try {
+      const response = await this.client.post<unknown>('/platform/projects', { ...input, projectId });
+      const result = z
+        .object({ data: projectSchema, nextSteps: stepSchema.array().optional() })
+        .parse(await waitForWorkspace(this.client, projectId, response));
+      return new Project(this.client, result.data, result.nextSteps);
+    } catch (error) {
+      if (error instanceof Error) {
+        Object.assign(error, { requestId: projectId });
+      }
+      throw error;
+    }
   }
 }

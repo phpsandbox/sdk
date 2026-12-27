@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type {
   Client,
+  NotebookInstance,
   NotebookSecretData,
   NotebookSecretDeleteOptions,
   NotebookSecretListOptions,
@@ -8,7 +9,7 @@ import type {
   UpsertNotebookSecretsInput,
 } from './index.js';
 
-const stepSchema = z.object({
+export const stepSchema = z.object({
   action: z.string().min(1),
   target: z.string().min(1),
   sandboxId: z.string().min(1).optional(),
@@ -56,9 +57,14 @@ export class NotebookEnvironment {
 
   public constructor(
     private readonly client: Client,
-    id: string
+    id: string,
+    private readonly notebook: NotebookInstance
   ) {
     this.path = `/notebook/${encodeURIComponent(id)}/secrets`;
+  }
+
+  public missing(options: { directory?: string } = {}) {
+    return this.notebook.invoke('env.missing', options);
   }
 
   public async list(options?: NotebookSecretListOptions): Promise<NotebookSecretData[]> {

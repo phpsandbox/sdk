@@ -132,6 +132,63 @@ For an immediate grant to an existing workspace, use `server.share({ organizatio
 
 Invitation operations use the same API base URL and credential as all other operations. No additional endpoint configuration is required.
 
+## Projects and sandboxes
+
+Create a project with one or more repositories. The default destination for a project operation is Main. Pass a sandbox explicitly to add a checkout there. Existing sandboxes keep their files.
+
+```ts
+const project = await client.projects.create({
+  title: 'Shop',
+  repositories: ['example/api', { repository: 'example/web', branch: 'main' }],
+});
+const experiment = await project.main.fork();
+const added = await project.repositories.add('example/sdk', { sandbox: experiment });
+console.log(added.nextSteps);
+
+const api = experiment.git.inDirectory('api');
+console.log(await api.status());
+console.log(await experiment.config.diff());
+```
+
+A fork copies the selected parent and skips bootstrap. `experiment.git.clone('example/tools')` creates a local checkout. Use `{ up: true }` to prepare it or `project.repositories.track('tools', { sandbox: experiment })` to include it in project reviews. Tracking alone never runs setup. Linking an existing remote or exporting to GitHub leaves membership unchanged. Use explicit `api.push()` and `api.pull()` for transfers.
+
+### Repository setup
+
+Use `helfer.yaml` at the repository root. The package includes `helfer.schema.json` for editors. The legacy setup file is read only when YAML is absent.
+
+```yaml
+services: [redis]
+env:
+  API_KEY:
+    required: true
+up:
+  install: composer install
+  migrate: php artisan migrate
+processes:
+  worker: php artisan queue:work
+ports:
+  - port: 8000
+    primary: true
+```
+
+Supply secrets through `project.env.set('API_KEY', value, { directory: 'api' })`. Inspect the returned `nextSteps` before restarting. Use `experiment.up('install', { directory: 'api' })` for a single step and `experiment.config.apply({ directory: 'api' })` to apply reviewed configuration changes. A required sandbox restart needs explicit permission. Assign distinct ports to processes that run together.
+
+### Review before applying
+
+```ts
+const review = await experiment.review({ into: project.main });
+console.log(review.changes, review.patches, review.conflicts);
+// After inspecting the changes, call review.merge() to approve this exact review.
+
+const release = await project.applications.get('api').publish({ from: experiment });
+console.log(release.review.source, release.review.blockers);
+// After approval, call release.approve() if the review is ready.
+```
+
+Merges target the immediate parent by default and preserve commits unless you request `{ squash: true }`. To resolve an outgoing conflict, bring in committed changes with `experiment.merge({ from: project.main })`. Resolve and stage the listed files, then use `experiment.merge.continue()` or `experiment.merge.abort()`.
+
+Publishing defaults to Main. Choose exactly one of `from`, `commit` or `revision` to override it. Snapshot sources include eligible working files. Git providers require a commit on the configured remote branch. Publishing never commits, pushes or changes that branch.
+
 ## Notebook Lifecycle
 
 ```ts
@@ -293,8 +350,8 @@ const services = await notebook.services.list();
 
 console.log(notebookBuiltinServices); // ['redis']
 
-await notebook.services.run('redis');
-await notebook.services.run('queue', 'php artisan queue:work');
+await notebook.services.start('redis', { persist: true });
+const processes = await notebook.processes.list();
 
 const snapshot = await notebook.services.logs('redis', { tail: 50 });
 console.log(snapshot);
