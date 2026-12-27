@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { PHPSandbox } from '../../src/index.js';
+import { PHPSandbox, RemoteError, workspaceFailure } from '../../src/index.js';
 
 const projectId = '4d463d96-3d50-41c6-8b4c-4dc565ccb201';
 const project = { id: projectId, title: 'Shop', sandboxId: 'original' };
@@ -331,4 +331,43 @@ it('binds a GitHub integration before cloning and imports scoped variables witho
   const shop = await client.projects.create({ projectId, title: 'Shop', github: requestId, repositories: ['example/api'] });
   const result = await shop.env.setMany({ API_KEY: '' }, { directory: 'api' });
   expect(result).toEqual({ data: [variable], nextSteps: [step] });
+});
+
+it('reports pending checkouts when a queued service update fails without replaying the add', async () => {
+  const details = {
+    operationId: requestId,
+    sandboxId: 'original',
+    stage: 'services',
+    directories: ['api'],
+    setupPending: ['api'],
+    nextSteps: [{ action: 'apply_config', target: 'api', sandboxId: 'original', required: true, reason: 'Retry setup.' }],
+  };
+  const error = { status: 502, code: 'ServiceUnavailable', message: 'Service update timed out.', details };
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ data: project }))
+    .mockResolvedValueOnce(Response.json({ data: { operationId: requestId } }, { status: 202 }))
+    .mockResolvedValueOnce(Response.json({ error }, { status: 502 }));
+  const client = PHPSandbox.rest('example', 'https://api.example.test/v1', { fetch });
+  const handle = await client.projects.get(projectId);
+
+  const result = handle.repositories.add('example/api');
+  await expect(result).rejects.toMatchObject({ ...error, source: 'platform' });
+  await expect(result.catch(workspaceFailure)).resolves.toEqual(details);
+  expect(fetch.mock.calls.map(([input]) => new URL(new Request(input).url).pathname)).toEqual([
+    path,
+    path + '/repositories/add',
+    path + '/operations/' + requestId,
+  ]);
+});
+
+it('ignores malformed checkout recovery targets', () => {
+  const error = new RemoteError('Failed', {
+    source: 'platform',
+    code: 'SetupFailed',
+    status: 422,
+    details: { operationId: requestId, sandboxId: 'original', stage: 'up', directories: ['api'], setupPending: ['../other'] },
+  });
+
+  expect(workspaceFailure(error)).toBeUndefined();
 });

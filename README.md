@@ -556,6 +556,23 @@ disposeFs.dispose();
 
 ## Error Handling
 
+A repository can be present even if its setup failed. Use `workspaceFailure` to identify the failed stage and the checkouts that still need setup. Keep the operation ID for support.
+
+```ts
+import { workspaceFailure } from '@phpsandbox/sdk';
+
+try {
+  await project.repositories.add('example/api');
+} catch (error) {
+  const failure = workspaceFailure(error);
+  if (!failure) {
+    throw error;
+  }
+
+  console.error(failure.operationId, failure.stage, failure.setupPending, failure.nextSteps);
+}
+```
+
 ```ts
 import { RemoteError, TransportError } from '@phpsandbox/sdk';
 

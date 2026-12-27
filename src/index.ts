@@ -53,6 +53,8 @@ export {
   type ProjectForkReview,
   type ProjectRepository,
   type ProjectWorkspace,
+  workspaceFailure,
+  type WorkspaceFailure,
 } from './projects.js';
 
 export type { Disposable } from './types.js';
