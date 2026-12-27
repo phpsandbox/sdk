@@ -17,6 +17,7 @@ import Services, { Processes, ServiceActions, ServiceEvents } from './services.j
 import Desktop, { type DesktopActions } from './desktop.js';
 export type { NotebookDesktopState, NotebookDesktopViewer } from './desktop.js';
 import { nanoid } from 'nanoid';
+import { configSelection } from './config-selection.js';
 import Config, { ConfigActions, type ConfigEvents, type UpOptions, type UpResult } from './config.js';
 import { Transport } from './socket/index.js';
 import EventManager, { EventDispatcher } from './events/index.js';
@@ -852,6 +853,7 @@ export class PHPSandbox {
 }
 
 export interface NotebookData {
+  projectId?: string;
   id: string;
   runtimeUrl: string;
   gitUrl: string;
@@ -902,8 +904,15 @@ export class NotebookInstance {
   public constructor(
     public readonly data: NotebookData,
     protected client: Client,
-    private readonly projectId?: string
+    private readonly projectId: string | undefined = data.projectId
   ) {
+    if (data.projectId && projectId !== data.projectId) {
+      throw new Error('The sandbox belongs to a different project.');
+    }
+    if (projectId && !data.projectId) {
+      this.data = { ...data, projectId };
+    }
+
     const runtimeUrlProvider = client.options.runtimeUrlProvider;
 
     this.emitter = EventManager.createInstance();
@@ -947,7 +956,7 @@ export class NotebookInstance {
     this.services = new Services(this);
     this.processes = new Processes(this);
     this.desktop = new Desktop(this);
-    this.config = new Config(this, projectId ? { client, projectId } : undefined);
+    this.config = new Config(this, client);
     this.secrets = new NotebookSecrets(client, this.data.id);
     this.env = new NotebookEnvironment(client, this.data.id, this);
     this.integrations = new SandboxIntegrationApi(this.data.id, client);
@@ -963,10 +972,11 @@ export class NotebookInstance {
     if (onOutput && this.runtimeTransport === 'rest') {
       throw new Error('Streaming setup output requires the realtime transport.');
     }
+    const selection = await configSelection(this.client, this.data, args);
     const id = onOutput ? nanoid() : undefined;
     const subscription = id && onOutput ? this.listen(`config.output.${id}`, onOutput) : undefined;
     try {
-      return await this.invoke('config.up', id ? { ...args, id } : args, { timeout: 30 * 60_000 });
+      return await this.invoke('config.up', id ? { ...selection, id } : selection, { timeout: 30 * 60_000 });
     } finally {
       subscription?.dispose();
     }

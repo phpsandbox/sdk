@@ -1,5 +1,6 @@
+import { inventory, configSelection } from './config-selection.js';
 import { ProjectRepositories, type ProjectRepository } from './projects.js';
-import type { Client, MutationResult, Action, NotebookInstance } from './index.js';
+import type { NextStep, Client, MutationResult, Action, NotebookInstance } from './index.js';
 
 export interface ConfigPortMapping {
   localPort: number;
@@ -17,6 +18,7 @@ export interface RepositoryConfig {
 }
 
 export interface ProjectConfig {
+  nextSteps?: NextStep[];
   ports?: ConfigPortMapping[];
   [key: string]: unknown;
 }
@@ -71,7 +73,7 @@ export interface ConfigActions {
 export default class Config {
   constructor(
     protected okra: NotebookInstance,
-    private readonly project?: { client: Client; projectId: string }
+    private readonly client: Client
   ) {}
 
   public get(options: Required<ConfigSelection>): Promise<RepositoryConfig | ProjectConfig>;
@@ -80,22 +82,12 @@ export default class Config {
     return options.directory === undefined ? this.okra.invoke('config.get') : this.okra.invoke('config.get', options);
   }
 
-  public resolve(options: ConfigSelection = {}) {
-    return this.okra.invoke('config.resolve', options);
+  public async resolve(options: ConfigSelection = {}) {
+    return this.okra.invoke('config.resolve', await configSelection(this.client, this.okra.data, options));
   }
 
-  public validate(options: ConfigSelection = {}) {
-    return this.okra.invoke('config.validate', options);
-  }
-
-  private async pending(options: ConfigSelection) {
-    if (!this.project) {
-      return [];
-    }
-    const repos = await this.project.client.projects.repositories(this.project.projectId, this.okra.data.id);
-    return repos.filter(
-      (repo) => (!options.directory || repo.directory === options.directory) && (repo.present === false || repo.setupPending)
-    );
+  public async validate(options: ConfigSelection = {}) {
+    return this.okra.invoke('config.validate', await configSelection(this.client, this.okra.data, options));
   }
 
   private checkoutPlan(repos: ProjectRepository[]): ConfigPlan {
@@ -111,11 +103,11 @@ export default class Config {
   }
 
   public async diff(options: ConfigSelection = {}): Promise<ConfigPlan> {
-    const pending = await this.pending(options);
+    const { pending, selection } = await inventory(this.client, this.okra.data, options);
     if (options.directory && pending.some((repo) => !repo.present)) {
       return this.checkoutPlan(pending);
     }
-    const runtime = await this.okra.invoke('config.diff', options);
+    const runtime = await this.okra.invoke('config.diff', selection);
     if (!pending.length) {
       return runtime;
     }
@@ -128,13 +120,15 @@ export default class Config {
   }
 
   public async apply(options: ApplyConfigOptions = {}): Promise<MutationResult<ConfigPlan>> {
-    const pending = options.prepare ? [] : await this.pending(options);
-    const invoke = () => this.okra.invoke('config.apply', options, { timeout: 30 * 60_000 });
-    if (!this.project || !pending.length) {
+    const { pending, selection } = options.prepare
+      ? { pending: [], selection: options }
+      : await inventory(this.client, this.okra.data, options);
+    const invoke = () => this.okra.invoke('config.apply', selection, { timeout: 30 * 60_000 });
+    if (!this.okra.data.projectId || !pending.length) {
       return invoke();
     }
-    const repositories = new ProjectRepositories(this.project.client, {
-      id: this.project.projectId,
+    const repositories = new ProjectRepositories(this.client, {
+      id: this.okra.data.projectId,
       sandboxId: this.okra.data.id,
     });
     const result = await repositories.addMany(
@@ -163,6 +157,12 @@ export default class Config {
     options?: ConfigSelection
   ): Promise<ProjectConfig | MutationResult<RepositoryConfig>>;
   public update(config: ProjectConfig | RepositoryConfig, options: ConfigSelection = {}) {
+    if (Array.isArray(config.ports)) {
+      const numbers = config.ports.flatMap((entry) => ('port' in entry ? [entry.port] : []));
+      if (new Set(numbers).size !== numbers.length) {
+        throw new Error('Declare each port number only once.');
+      }
+    }
     const stepOrder = config.up && typeof config.up === 'object' ? Object.keys(config.up) : [];
     return this.okra.invoke('config.update', { ...options, config, ...(stepOrder.length ? { stepOrder } : {}) });
   }

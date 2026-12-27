@@ -24,6 +24,7 @@ export interface GitRef {
 }
 
 export interface GitStatus {
+  origin?: string;
   repositories?: Array<GitStatus & { directory: string }>;
   initialized: boolean;
   clean: boolean;
@@ -253,6 +254,13 @@ class GitCheckout {
     }
     return status.repositories?.[0]?.directory ?? '.';
   }
+  private async target() {
+    if (!this.okra.data.projectId || this.scope.directory) {
+      return this.scope;
+    }
+    return { directory: await this.destination() };
+  }
+
   public async link(repository: string, options: { branch?: string } = {}) {
     const url = remoteUrl(repository);
     const [branch, state] = (
@@ -281,56 +289,56 @@ class GitCheckout {
     return exportRepository(this.okra, await this.destination(), repository, options);
   }
 
-  public checkpoint(author: string, message: string, branch = 'main', allowEmpty = false) {
-    return this.okra.invoke('git.checkpoint', { ...this.scope, author, message, branch, allowEmpty });
+  public async checkpoint(author: string, message: string, branch = 'main', allowEmpty = false) {
+    return this.okra.invoke('git.checkpoint', { ...(await this.target()), author, message, branch, allowEmpty });
   }
 
-  public checkout(branch: string, create = true) {
-    return this.okra.invoke('git.checkout', { ...this.scope, branch, create });
+  public async checkout(branch: string, create = true) {
+    return this.okra.invoke('git.checkout', { ...(await this.target()), branch, create });
   }
 
-  public log(ref: string = 'main') {
-    return this.okra.invoke('git.log', { ...this.scope, ref });
+  public async log(ref: string = 'main') {
+    return this.okra.invoke('git.log', { ...(await this.target()), ref });
   }
 
-  public diff(input: GitDiffInput) {
-    return this.okra.invoke('git.diff', { ...this.normalizeRemoteInput(input), ...this.scope });
+  public async diff(input: GitDiffInput) {
+    return this.okra.invoke('git.diff', { ...this.normalizeRemoteInput(input), ...(await this.target()) });
   }
 
-  public merge(input: GitMergeInput) {
-    return this.okra.invoke('git.merge', { ...this.normalizeRemoteInput(input), ...this.scope });
+  public async merge(input: GitMergeInput) {
+    return this.okra.invoke('git.merge', { ...this.normalizeRemoteInput(input), ...(await this.target()) });
   }
 
-  public conflicts() {
-    return this.okra.invoke('git.conflicts', { ...this.scope });
+  public async conflicts() {
+    return this.okra.invoke('git.conflicts', { ...(await this.target()) });
   }
 
-  public abortMerge() {
-    return this.okra.invoke('git.resolve', { ...this.scope, action: 'abort' });
+  public async abortMerge() {
+    return this.okra.invoke('git.resolve', { ...(await this.target()), action: 'abort' });
   }
 
-  public continueMerge(author: string, message?: string) {
-    return this.okra.invoke('git.resolve', { ...this.scope, action: 'continue', author, message });
+  public async continueMerge(author: string, message?: string) {
+    return this.okra.invoke('git.resolve', { ...(await this.target()), action: 'continue', author, message });
   }
 
   public review() {
     return this.okra.invoke('git.review', { ...this.scope });
   }
 
-  public stage(input: GitIndexInput = { all: true }) {
-    return this.okra.invoke('git.stage', { ...input, ...this.scope });
+  public async stage(input: GitIndexInput = { all: true }) {
+    return this.okra.invoke('git.stage', { ...input, ...(await this.target()) });
   }
 
-  public unstage(input: GitIndexInput = { all: true }) {
-    return this.okra.invoke('git.unstage', { ...input, ...this.scope });
+  public async unstage(input: GitIndexInput = { all: true }) {
+    return this.okra.invoke('git.unstage', { ...input, ...(await this.target()) });
   }
 
-  public revert(input: GitRevertInput) {
-    return this.okra.invoke('git.revert', { ...input, ...this.scope });
+  public async revert(input: GitRevertInput) {
+    return this.okra.invoke('git.revert', { ...input, ...(await this.target()) });
   }
 
-  public restore(ref: string) {
-    return this.okra.invoke('git.restore', { ...this.scope, ref });
+  public async restore(ref: string) {
+    return this.okra.invoke('git.restore', { ...(await this.target()), ref });
   }
 
   public status() {
@@ -407,7 +415,7 @@ export default class Git extends GitCheckout {
   }
 
   public inDirectory(directory: string): GitCheckout {
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(directory)) {
+    if (directory !== '.' && !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(directory)) {
       throw new Error('Choose a single checkout directory under the workspace root.');
     }
     return new GitCheckout(this.okra, { directory });
