@@ -1,6 +1,7 @@
 import type { NextStep } from './environment.js';
 import {
   runGitOperation,
+  branchArgument,
   cloneRepository,
   remoteUrl,
   linkRepository,
@@ -255,7 +256,7 @@ class GitCheckout {
   public async link(repository: string, options: { branch?: string } = {}) {
     const url = remoteUrl(repository);
     const [branch, state] = (
-      await runGitOperation(this.okra, linkRepository, [await this.destination(), options.branch ?? '', url])
+      await runGitOperation(this.okra, linkRepository, [await this.destination(), url, ...branchArgument(options.branch)])
     ).split('\n');
     if (!branch || !state) {
       throw new Error('Could not verify the remote branch.');
@@ -267,10 +268,14 @@ class GitCheckout {
     await runGitOperation(this.okra, unlinkRepository, [await this.destination()]);
   }
   public async push(options: { branch?: string } = {}): Promise<GitRef> {
-    return { ref: await runGitOperation(this.okra, transfer, [await this.destination(), options.branch ?? '', 'push']) };
+    return {
+      ref: await runGitOperation(this.okra, transfer, [await this.destination(), 'push', ...branchArgument(options.branch)]),
+    };
   }
   public async pull(options: { branch?: string } = {}): Promise<GitRef> {
-    return { ref: await runGitOperation(this.okra, transfer, [await this.destination(), options.branch ?? '', 'pull']) };
+    return {
+      ref: await runGitOperation(this.okra, transfer, [await this.destination(), 'pull', ...branchArgument(options.branch)]),
+    };
   }
   public async exportToGitHub(repository: string, options: { branch?: string; public?: boolean } = {}) {
     return exportRepository(this.okra, await this.destination(), repository, options);
@@ -393,7 +398,7 @@ export default class Git extends GitCheckout {
     const url = remoteUrl(repository);
     const directory = options.directory ?? url.slice(url.lastIndexOf('/') + 1).replace(/\.git$/, '');
     const checkout = this.inDirectory(directory);
-    await runGitOperation(this.okra, cloneRepository, [directory, url, options.branch ?? '']);
+    await runGitOperation(this.okra, cloneRepository, [directory, url, ...branchArgument(options.branch)]);
     if (!options.up) {
       return checkout;
     }

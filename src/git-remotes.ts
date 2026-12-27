@@ -36,10 +36,15 @@ export async function runGitOperation(sandbox: NotebookInstance, script: string,
   return result.stdout.trim();
 }
 
+// The command transport requires every supplied argument to be nonempty.
+export function branchArgument(branch?: string) {
+  return branch ? [branch] : [];
+}
+
 export const cloneRepository = `
 test ! -e "$1" && test ! -L "$1" || { echo "checkout: Directory already exists." >&2; exit 1; }
 args=()
-if [ -n "$3" ]; then
+if [ -n "\${3:-}" ]; then
  git check-ref-format --branch "$3" >/dev/null
  args+=(--branch "$3")
 fi
@@ -52,7 +57,7 @@ cd -- "$1"
 `;
 const branch = `
 current=$(git symbolic-ref --quiet --short HEAD)
-branch=$2
+branch=\${3:-}
 if [ -z "$branch" ]; then
  branch=$(git config --get "branch.$current.merge" || true)
  branch=\${branch#refs/heads/}
@@ -66,7 +71,7 @@ export const transfer =
   branch +
   `
 git remote get-url origin >/dev/null
-if [ "$3" = push ]; then
+if [ "$2" = push ]; then
  git push --quiet origin "HEAD:refs/heads/$branch"
 else
  test -z "$(git status --porcelain)" || { echo "checkout: Commit or stash local edits before pulling." >&2; exit 1; }
@@ -79,10 +84,10 @@ export const linkRepository =
   checkout +
   branch +
   `
-if git remote get-url origin >/dev/null 2>&1 && [ "$(git remote get-url origin)" != "$3" ]; then
+if git remote get-url origin >/dev/null 2>&1 && [ "$(git remote get-url origin)" != "$2" ]; then
  echo "checkout: Unlink the existing origin first." >&2; exit 1
 fi
-tip=$(git ls-remote --heads "$3" "refs/heads/$branch")
+tip=$(git ls-remote --heads "$2" "refs/heads/$branch")
 tip=\${tip%%[[:space:]]*}
 state=missing
 if [ -n "$tip" ]; then
@@ -94,7 +99,7 @@ if [ -n "$tip" ]; then
    else state=diverged; fi
  fi
 fi
-git remote get-url origin >/dev/null 2>&1 || git remote add origin "$3"
+git remote get-url origin >/dev/null 2>&1 || git remote add origin "$2"
 git config "branch.$current.remote" origin
 git config "branch.$current.merge" "refs/heads/$branch"
 printf '%s\\n%s\\n' "$branch" "$state"
@@ -119,16 +124,16 @@ cd -- "$1"
 if [ -d .git ] && git remote get-url origin >/dev/null 2>&1; then
  echo "checkout: Unlink the existing origin first." >&2; exit 1
 fi
-branch=$2
+branch=\${5:-}
 if [ -z "$branch" ] && [ -d .git ]; then branch=$(git symbolic-ref --quiet --short HEAD); fi
 branch=\${branch:-main}
 git check-ref-format --branch "$branch" >/dev/null
 if [ -d .git ] && git ls-files --cached | grep -Eq '(^|/)(\\.env|database\\.sqlite)$'; then
  echo "checkout: Remove tracked local environment files before exporting." >&2; exit 1
 fi
-gh repo create "$3" "$4" >/dev/null
+gh repo create "$2" "$3" >/dev/null
 if [ ! -d .git ]; then git init --quiet -b "$branch"; fi
-git remote add origin "$5"
+git remote add origin "$4"
 if ! git rev-parse --verify HEAD >/dev/null 2>&1 || [ -n "$(git status --porcelain)" ]; then
  git add -A -- . ':!.env' ':!**/.env' ':!database.sqlite' ':!**/database.sqlite'
  git -c user.name=Sandbox -c user.email=export@example.invalid commit --quiet --allow-empty -m 'Export project [skip ci]'
@@ -136,7 +141,7 @@ fi
 git push --quiet --set-upstream origin "HEAD:refs/heads/$branch"
 git rev-parse HEAD
 `,
-    [directory, options.branch ?? '', repository, options.public ? '--public' : '--private', url]
+    [directory, repository, options.public ? '--public' : '--private', url, ...branchArgument(options.branch)]
   );
   return { repository, ref, url };
 }
