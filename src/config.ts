@@ -132,7 +132,7 @@ export default class Config {
       sandboxId: this.okra.data.id,
     });
     const result = await repositories.addMany(
-      pending.map(({ repository, directory, branch }) => ({ repository, directory, branch })),
+      pending.map(({ repository, directory }) => ({ repository, directory })),
       { up: true, allowRestart: options.allowRestart }
     );
     const plan = this.checkoutPlan(pending);
