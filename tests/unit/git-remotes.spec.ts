@@ -22,11 +22,27 @@ it('selects HTTPS credentials by host and makes bootstrap opt in', async () => {
   const { sandbox, exec, apply } = await fixture();
   const checkout = await sandbox.git.clone('example/sdk');
   expect(checkout.directory).toBe('sdk');
+  expect(exec.mock.calls[0]?.[1]).not.toContain('');
   expect(exec.mock.calls[0]?.[1]).toContain('https://github.com/example/sdk.git');
   expect(apply).not.toHaveBeenCalled();
   await sandbox.git.clone('https://gitlab.example.test/example/sdk.git', { directory: 'next', branch: 'develop', up: true });
   expect(exec.mock.calls[1]?.[1]).toContain('https://gitlab.example.test/example/sdk.git');
   expect(apply).toHaveBeenCalledWith({ prepare: ['next'] });
+  sandbox.dispose();
+});
+
+it('omits absent branch arguments for link, pull, push and export', async () => {
+  const { sandbox, exec } = await fixture();
+  const api = sandbox.git.inDirectory('api');
+  exec.mockResolvedValueOnce({ exitCode: 0, stdout: 'main\nequal', output: '', stderr: '' });
+  await api.link('example/api');
+  await api.pull();
+  await api.push();
+  await api.exportToGitHub('example/new-api');
+  expect(exec).toHaveBeenCalledTimes(4);
+  for (const call of exec.mock.calls) {
+    expect(call[1]).not.toContain('');
+  }
   sandbox.dispose();
 });
 
@@ -68,16 +84,16 @@ it('clones the default branch and transfers commits only on explicit push and pu
   const initial = commit('seed', 'first');
   git('-C', 'seed', 'push', '-q', 'origin', 'release');
   const remote = join(cwd, 'upstream.git');
-  run(cloneRepository, 'api', remote, '');
+  run(cloneRepository, 'api', remote);
   expect(git('-C', 'api', 'branch', '--show-current')).toBe('release');
   run(unlinkRepository, 'api');
   const second = commit('api', 'second');
-  expect(run(linkRepository, 'api', 'release', remote)).toBe('release\nahead');
+  expect(run(linkRepository, 'api', remote, 'release')).toBe('release\nahead');
   expect(git('-C', 'upstream.git', 'rev-parse', 'HEAD')).toBe(initial);
-  expect(run(transfer, 'api', '', 'push')).toBe(second);
+  expect(run(transfer, 'api', 'push')).toBe(second);
   git('-C', 'seed', 'pull', '-q', '--ff-only');
   const third = commit('seed', 'third');
   git('-C', 'seed', 'push', '-q');
-  expect(run(transfer, 'api', '', 'pull')).toBe(third);
+  expect(run(transfer, 'api', 'pull')).toBe(third);
   expect(git('-C', 'api', 'rev-parse', 'HEAD')).toBe(third);
 });
