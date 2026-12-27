@@ -66,3 +66,13 @@ describe('SDK errors', () => {
     expect(error.cause).toBe(cause);
   });
 });
+
+it.each([
+  { code: 'MissingEnvironment', details: { missing: [{ directory: 'api', name: 'DATABASE_URL' }] } },
+  { code: 'SetupFailed', details: { directory: 'api', name: 'migrate', exitCode: 1 } },
+])('returns structured $code details to setup callers', ({ code, details }) => {
+  const error = remoteError('runtime', { status: 422, code, message: 'Setup needs attention.', details });
+  expect(error).toBeInstanceOf(RemoteError);
+  expect(error.code).toBe(code);
+  expect(error.details).toEqual(details);
+});
