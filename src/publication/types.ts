@@ -279,14 +279,24 @@ export interface PublicationProjectConfiguration {
   resources: PublicationApplicationResourceInput[];
   deployments: Array<{ appId: string | null; configured: boolean; publication: PublicationData }>;
 }
+export interface PublicationSourceOrigin {
+  sandboxId?: string;
+  directory?: string;
+  commit?: string;
+  divergesFromMain?: boolean;
+}
+
 export interface PublicationSourceRevision {
+  source?: PublicationSourceOrigin | null;
   id: string;
   digest: string;
   createdAt: string;
 }
 
 export interface PublicationApplicationPlanInput {
-  /** Omit to capture the current project source. */
+  /** Omit all selectors to review Main. Supply at most one source. */
+  sourceSandboxId?: string;
+  commit?: string;
   sourceRevisionId?: string;
   expectedRevision: number;
   appIds?: string[];
@@ -300,7 +310,7 @@ export interface PublicationApplicationPlan {
       action: 'create' | 'update' | 'retry';
       publicationId: string | null;
       routeAttachment: 'pending_after_deployment' | 'not_required';
-      /** Digest fingerprints the reviewed workspace; revision is the last synced Git commit, before native commit-and-push preparation. */
+      /** The digest identifies the reviewed files. Git providers also pin the approved commit. */
       source: {
         type: 'workspace' | 'git';
         repository: string | null;
@@ -319,7 +329,7 @@ export interface PublicationApplicationPlan {
     destinations: Record<string, string | null>;
     productionVariables: string[];
     configuration: PublicationConfigurationField[];
-    source: {
+    source: PublicationSourceOrigin & {
       type: 'workspace' | 'git' | 'mixed';
       repository: string | null;
       branch: string | null;
@@ -407,6 +417,7 @@ export interface PublicationReleaseData {
 }
 
 export interface PublicationData<TProvider extends PublicationProviderName = PublicationProviderName> {
+  source?: PublicationSourceOrigin | null;
   capabilities?: PublicationCapabilities;
   id: string;
   slug: string;

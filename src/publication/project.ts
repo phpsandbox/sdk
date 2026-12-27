@@ -74,6 +74,10 @@ export class ProjectPublication {
 
   /** Review all or selected configured apps at an exact saved revision. */
   public async prepare(input: PublicationApplicationPlanInput): Promise<PublicationApplicationPlan> {
+    const choices = [input.sourceRevisionId, input.commit, input.sourceSandboxId].filter((value) => value !== undefined);
+    if (choices.length > 1) {
+      throw new Error('Choose a sandbox, a commit or a saved revision.');
+    }
     return (await this.client.post<PublicationApplicationPlan>(`${this.path}/publication/plan`, input)).data;
   }
 

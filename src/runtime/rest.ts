@@ -19,6 +19,17 @@ interface RestActionRoute {
 
 const restActionRoutes: Readonly<Partial<Record<RestRuntimeAction, RestActionRoute>>> = {
   'runtime.ready': { method: 'GET', path: '/runtime' },
+  'config.resolve': { method: 'POST', path: '/runtime/config/resolve' },
+  'config.diff': { method: 'POST', path: '/runtime/config/diff' },
+  'config.apply': { method: 'POST', path: '/runtime/config/apply' },
+  'config.validate': { method: 'POST', path: '/runtime/config/validate' },
+  'config.up': { method: 'POST', path: '/runtime/config/up' },
+  'env.missing': { method: 'POST', path: '/runtime/env/missing' },
+  'service.inspect': { method: 'POST', path: '/runtime/services/inspect' },
+  'service.manage': { method: 'POST', path: '/runtime/services/manage' },
+  'ports.expose': { method: 'POST', path: '/runtime/ports/expose' },
+  'ports.unexpose': { method: 'POST', path: '/runtime/ports/unexpose' },
+  'ports.default': { method: 'POST', path: '/runtime/ports/default' },
   'config.get': { method: 'GET', path: '/runtime/config' },
   'config.update': { method: 'PATCH', path: '/runtime/config' },
   'config.set-ports': { method: 'PUT', path: '/runtime/config/ports' },
@@ -354,7 +365,7 @@ function runtimeActionRequestBody(
   headers: Record<string, string>
 ): BodyInit | undefined {
   const payload = runtimeActionRecord(data);
-  if (action === 'git.status' || action === 'git.review' || action === 'git.conflicts') {
+  if (action === 'config.get' || action === 'git.status' || action === 'git.review' || action === 'git.conflicts') {
     if (payload.directory !== undefined) {
       setRequiredRuntimeQuery(url, 'directory', payload.directory);
     }

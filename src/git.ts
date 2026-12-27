@@ -1,3 +1,13 @@
+import type { NextStep } from './environment.js';
+import {
+  runGitOperation,
+  cloneRepository,
+  remoteUrl,
+  linkRepository,
+  unlinkRepository,
+  exportRepository,
+  transfer,
+} from './git-remotes.js';
 import type { Client } from './index.js';
 import { Action, NotebookInstance } from './index.js';
 
@@ -13,6 +23,7 @@ export interface GitRef {
 }
 
 export interface GitStatus {
+  repositories?: Array<GitStatus & { directory: string }>;
   initialized: boolean;
   clean: boolean;
   branch: string;
@@ -32,6 +43,7 @@ export interface GitReviewFile {
 }
 
 export interface GitReview extends GitStatus {
+  repositories?: Array<GitReview & { directory: string }>;
   files: GitReviewFile[];
   stagedPatch: string;
   unstagedPatch: string;
@@ -222,8 +234,47 @@ export interface GitActions {
 class GitCheckout {
   constructor(
     protected okra: NotebookInstance,
-    private readonly scope: { directory?: string }
+    private readonly scope: { directory?: string },
+    public readonly nextSteps?: NextStep[]
   ) {}
+
+  public get directory() {
+    return this.scope.directory ?? '.';
+  }
+
+  private async destination() {
+    if (this.scope.directory) {
+      return this.scope.directory;
+    }
+    const status = await this.status();
+    if ((status.repositories?.length ?? 0) > 1) {
+      throw new Error('Choose a directory for this operation.');
+    }
+    return status.repositories?.[0]?.directory ?? '.';
+  }
+  public async link(repository: string, options: { branch?: string } = {}) {
+    const url = remoteUrl(repository);
+    const [branch, state] = (
+      await runGitOperation(this.okra, linkRepository, [await this.destination(), options.branch ?? '', url])
+    ).split('\n');
+    if (!branch || !state) {
+      throw new Error('Could not verify the remote branch.');
+    }
+    return { url, branch, state };
+  }
+
+  public async unlink() {
+    await runGitOperation(this.okra, unlinkRepository, [await this.destination()]);
+  }
+  public async push(options: { branch?: string } = {}): Promise<GitRef> {
+    return { ref: await runGitOperation(this.okra, transfer, [await this.destination(), options.branch ?? '', 'push']) };
+  }
+  public async pull(options: { branch?: string } = {}): Promise<GitRef> {
+    return { ref: await runGitOperation(this.okra, transfer, [await this.destination(), options.branch ?? '', 'pull']) };
+  }
+  public async exportToGitHub(repository: string, options: { branch?: string; public?: boolean } = {}) {
+    return exportRepository(this.okra, await this.destination(), repository, options);
+  }
 
   public checkpoint(author: string, message: string, branch = 'main', allowEmpty = false) {
     return this.okra.invoke('git.checkpoint', { ...this.scope, author, message, branch, allowEmpty });
@@ -328,6 +379,26 @@ export default class Git extends GitCheckout {
   ) {
     super(okra, {});
     this.targets = new GitTargetApi(okra.data.id, client);
+  }
+
+  public async repositories() {
+    const status = await this.status();
+    return status.repositories ?? (status.initialized ? [{ ...status, directory: '.' }] : []);
+  }
+
+  public async clone(
+    repository: string,
+    options: { directory?: string; branch?: string; up?: boolean } = {}
+  ): Promise<GitCheckout> {
+    const url = remoteUrl(repository);
+    const directory = options.directory ?? url.slice(url.lastIndexOf('/') + 1).replace(/\.git$/, '');
+    const checkout = this.inDirectory(directory);
+    await runGitOperation(this.okra, cloneRepository, [directory, url, options.branch ?? '']);
+    if (!options.up) {
+      return checkout;
+    }
+    const result = await this.okra.config.apply({ prepare: [directory] });
+    return new GitCheckout(this.okra, { directory }, result.nextSteps);
   }
 
   public inDirectory(directory: string): GitCheckout {
