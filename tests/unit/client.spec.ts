@@ -216,12 +216,12 @@ it('creates and removes a project fork with explicit project and sandbox IDs', a
 
 it('lists project repository IDs without needing a running sandbox', async () => {
   const projectId = '4d463d96-3d50-41c6-8b4c-4dc565ccb201';
-  const repository = { id: 8, repository: 'example/api', directory: 'api', branch: 'main', isSyncEnabled: false };
+  const repository = { id: 8, repository: 'example/api', directory: 'api', isSyncEnabled: false };
   const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
     const request = new Request(input);
     expect(request.method).toBe('GET');
     expect(new URL(request.url).pathname).toBe(`/v1/platform/projects/${projectId}/repositories`);
-    return Response.json({ data: [repository] });
+    return Response.json({ data: [{ ...repository, branch: 'old', ref: 'a'.repeat(40) }] });
   });
   const client = PHPSandbox.rest('hfp_example', 'https://api.example.test/v1', { fetch });
   expect(await client.projects.repositories(projectId)).toEqual([repository]);
@@ -233,10 +233,11 @@ it('attaches both checkout paths in one project request', async () => {
     { repository: 'example/api', directory: 'api' },
     { repository: 'example/web', directory: 'web', branch: 'stable', setup: true, sync: true },
   ];
-  const records = repositories.map(({ sync, ...item }, index) => ({
+  const records = repositories.map(({ sync, repository, directory, setup }, index) => ({
     id: index + 1,
-    branch: 'main',
-    ...item,
+    repository,
+    directory,
+    setup,
     isSyncEnabled: sync === true,
   }));
   const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
@@ -260,8 +261,8 @@ it('explicitly identifies the existing checkout when moving a project root', asy
     expect(await request.json()).toEqual({ repositories });
     return Response.json({
       data: [
-        { id: 25, repository: 'example/api', directory: 'api', branch: 'main', isSyncEnabled: true, setup: true },
-        { id: 26, repository: 'example/web', directory: 'web', branch: 'main', isSyncEnabled: false },
+        { id: 25, repository: 'example/api', directory: 'api', isSyncEnabled: true, setup: true },
+        { id: 26, repository: 'example/web', directory: 'web', isSyncEnabled: false },
       ],
     });
   });

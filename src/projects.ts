@@ -47,7 +47,6 @@ const repositorySchema = z.object({
   id: z.number().int().positive(),
   repository: z.string().min(1),
   directory: z.string().min(1),
-  branch: z.string().min(1),
   isSyncEnabled: z.boolean(),
   setup: z.boolean().optional(),
   present: z.boolean().optional(),
@@ -85,6 +84,7 @@ export type MergeOptions =
   | { into?: SandboxReference; from?: never; squash?: boolean }
   | { from: SandboxReference; into?: never; squash?: never };
 export type ProjectForkReview = z.infer<typeof reviewSchema>;
+/** Project membership. Read the current branch and commit from sandbox.git.inDirectory(directory).status(). */
 export type ProjectRepository = z.infer<typeof repositorySchema>;
 export type ProjectWorkspace = z.infer<typeof workspaceSchema>;
 export type ProjectData = z.infer<typeof projectSchema>;
@@ -200,6 +200,7 @@ export class ProjectRepositories {
     private readonly project: Pick<ProjectData, 'id' | 'sandboxId'>
   ) {}
 
+  /** List membership without starting a sandbox. Pass a sandbox to include checkout presence. */
   public list(options: { sandbox?: SandboxReference } = {}) {
     return this.client.projects.repositories(this.project.id, options.sandbox ? sandboxIdOf(options.sandbox) : undefined);
   }

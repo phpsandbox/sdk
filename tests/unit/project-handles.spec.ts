@@ -71,7 +71,7 @@ it('sets a scoped project variable without returning its value and retains serve
 
 it('waits for mixed repository creation and returns guidance from the completed add operation', async () => {
   const operationId = requestId;
-  const repository = { id: 1, repository: 'example/sdk', directory: 'sdk', branch: 'main', isSyncEnabled: false };
+  const repository = { id: 1, repository: 'example/sdk', directory: 'sdk', isSyncEnabled: false };
   const calls: string[] = [];
   const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
     const req = new Request(input);
@@ -109,7 +109,7 @@ it('waits for mixed repository creation and returns guidance from the completed 
 });
 
 it('reports pending checkouts without accessing absent directories and adopts them only on apply', async () => {
-  const repo = { id: 1, repository: 'example/sdk', directory: 'sdk', branch: 'main', isSyncEnabled: false, present: false };
+  const repo = { id: 1, repository: 'example/sdk', directory: 'sdk', isSyncEnabled: false, present: false };
   const calls: string[] = [];
   const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
     const req = new Request(input);
@@ -124,7 +124,7 @@ it('reports pending checkouts without accessing absent directories and adopts th
     if (url.pathname === path + '/repositories/add') {
       expect(await req.json()).toEqual({
         sandboxId: 'original',
-        repositories: [{ repository: 'example/sdk', directory: 'sdk', branch: 'main' }],
+        repositories: [{ repository: 'example/sdk', directory: 'sdk' }],
         up: true,
       });
       return Response.json({ data: [repo], nextSteps: [step] });
@@ -262,7 +262,6 @@ it('reopens the selected workspace with its project, checks inventory and forks 
             id: 1,
             repository: 'example/api',
             directory: 'api',
-            branch: 'main',
             present: true,
             isSyncEnabled: false,
             setup: false,
