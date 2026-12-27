@@ -13,6 +13,7 @@ export type UpdateSandboxIntegrationInput =
   | { integration?: IntegrationReference; effects: SandboxIntegrationEffect[] };
 
 export interface SandboxIntegrationData {
+  repositories?: string[] | undefined;
   id: string;
   integration: IntegrationData;
   effects: SandboxIntegrationEffect[];

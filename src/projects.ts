@@ -1,3 +1,4 @@
+import { integrationId, type IntegrationReference } from './integrations/account.js';
 import { ProjectIntegrations } from './integrations/project.js';
 import { z } from 'zod';
 import { stepSchema, type NextStep, type MutationResult } from './environment.js';
@@ -11,6 +12,8 @@ const projectSchema = z.object({
 
 const workspaceSchema = z.object({
   kind: z.enum(['main', 'fork']),
+  parentSandboxId: z.string().optional(),
+  review: z.enum(['project', 'session']).optional(),
   sandboxId: z.string().min(1),
 });
 
@@ -92,6 +95,8 @@ export type RepositoryInput = string | { repository: string; directory?: string;
 export type SandboxReference = string | ProjectSandboxRef | NotebookInstance;
 
 export interface CreateProjectInput {
+  /** Attach an existing GitHub integration before cloning. */
+  github?: IntegrationReference;
   repositories?: RepositoryInput[];
   /** Stable client-generated UUID. Reuse it when checking an uncertain result. */
   projectId?: string;
@@ -127,6 +132,18 @@ class ProjectEnvironment {
     return variableMutation.parse(response);
   }
 
+  public async setMany(
+    values: Record<string, string>,
+    options: ProjectVariableOptions = {}
+  ): Promise<MutationResult<ProjectVariable[]>> {
+    const response = await this.client.put<unknown>(`/platform/projects/${this.projectId}/variables/bulk`, {
+      variables: Object.entries(values).map(([name, value]) => ({ name, value })),
+      directory: options.directory,
+      environments: options.environments ?? ['development'],
+    });
+    return variableMutation.extend({ data: variableSchema.array() }).parse(response);
+  }
+
   public async delete(id: string): Promise<MutationResult<null>> {
     const response = await this.client.delete<unknown>(
       `/platform/projects/${this.projectId}/variables/${z.uuid().parse(id)}?nextSteps=1`
@@ -157,8 +174,8 @@ export class ProjectRepositories {
     private readonly project: Pick<ProjectData, 'id' | 'sandboxId'>
   ) {}
 
-  public list() {
-    return this.client.projects.repositories(this.project.id);
+  public list(options: { sandbox?: SandboxReference } = {}) {
+    return this.client.projects.repositories(this.project.id, options.sandbox ? sandboxIdOf(options.sandbox) : undefined);
   }
 
   public async add(
@@ -270,7 +287,7 @@ export class Project implements ProjectData {
   }
 
   public get integrations() {
-    return new ProjectIntegrations(this.#client, this.id);
+    return this.#client.projects.integrations(this.id);
   }
   public get repositories() {
     return new ProjectRepositories(this.#client, this);
@@ -315,6 +332,10 @@ export class ProjectsApi {
   public async get(projectId: string): Promise<Project> {
     const { data } = await this.client.get<unknown>(`/platform/projects/${encodeURIComponent(projectId)}`);
     return new Project(this.client, projectSchema.parse(data));
+  }
+
+  public integrations(projectId: string) {
+    return new ProjectIntegrations(this.client, projectId);
   }
 
   /** List the project's Main sandbox and provisioned forks without starting them. */
@@ -431,7 +452,11 @@ export class ProjectsApi {
   public async create(input: CreateProjectInput): Promise<Project> {
     const projectId = input.projectId ?? crypto.randomUUID();
     try {
-      const response = await this.client.post<unknown>('/platform/projects', { ...input, projectId });
+      const response = await this.client.post<unknown>('/platform/projects', {
+        ...input,
+        github: input.github ? integrationId(input.github) : undefined,
+        projectId,
+      });
       const result = z
         .object({ data: projectSchema, nextSteps: stepSchema.array().optional() })
         .parse(await waitForWorkspace(this.client, projectId, response));

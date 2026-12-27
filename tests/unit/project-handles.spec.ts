@@ -243,3 +243,92 @@ it('binds an outgoing approval to its review and resumes incoming conflicts with
   ]);
   experiment.dispose();
 });
+
+it('reopens the selected workspace with its project, checks inventory and forks from that sandbox', async ({
+  onTestFinished,
+}) => {
+  const calls: string[] = [];
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+    const req = new Request(input);
+    const url = new URL(req.url);
+    calls.push(url.pathname + url.search);
+    if (url.pathname === path) {
+      return Response.json({ data: project });
+    }
+    if (url.pathname === path + '/repositories') {
+      return Response.json({
+        data: [
+          {
+            id: 1,
+            repository: 'example/api',
+            directory: 'api',
+            branch: 'main',
+            present: true,
+            isSyncEnabled: false,
+            setup: false,
+          },
+        ],
+      });
+    }
+    if (url.pathname === path + '/forks') {
+      expect(await req.json()).toEqual({ sourceSandboxId: 'experiment', requestId });
+      return Response.json({ data: { kind: 'fork', sandboxId: 'child', review: 'project', parentSandboxId: 'experiment' } });
+    }
+    if (url.pathname === '/v1/notebook/experiment' || url.pathname === '/v1/notebook/child') {
+      return Response.json({
+        data: { id: url.pathname.split('/').pop(), projectId, runtimeUrl: 'https://runtime.example.test?ticket=example' },
+      });
+    }
+    throw new Error('Unexpected request');
+  });
+  const client = PHPSandbox.rest('example', 'https://api.example.test/v1', { fetch });
+  const shop = await client.projects.get(projectId);
+  const experiment = await client.notebook.get('experiment');
+  onTestFinished(() => experiment.dispose());
+  const invoke = vi.spyOn(experiment, 'invoke').mockResolvedValue([]);
+  await shop.repositories.list({ sandbox: experiment });
+  await experiment.env.missing();
+  expect(invoke).toHaveBeenCalledWith('env.missing', { include: ['api'] });
+  expect(calls.slice(2)).toEqual([path + '/repositories?sandboxId=experiment', path + '/repositories?sandboxId=experiment']);
+
+  const child = await experiment.fork({ requestId });
+  onTestFinished(() => child.dispose());
+  expect(child.data.id).toBe('child');
+});
+
+it('requires a target before a managed checkout mutation can change the wrong repository', async ({ onTestFinished }) => {
+  const sandbox = PHPSandbox.rest('example').notebook.open({
+    id: 'experiment',
+    projectId,
+    gitUrl: 'https://git.example.test',
+    runtimeUrl: 'https://runtime.example.test?ticket=example',
+  });
+  onTestFinished(() => sandbox.dispose());
+  const invoke = vi.spyOn(sandbox, 'invoke').mockResolvedValue({ repositories: [{ directory: '.' }, { directory: 'api' }] });
+  await expect(sandbox.git.checkout('feature')).rejects.toThrow('Choose a directory');
+  expect(invoke).toHaveBeenCalledTimes(1);
+  await sandbox.git.inDirectory('.').checkout('feature');
+  expect(invoke).toHaveBeenLastCalledWith('git.checkout', { directory: '.', branch: 'feature', create: true });
+});
+
+it('binds a GitHub integration before cloning and imports scoped variables without returning values', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+    const request = new Request(input);
+    const url = new URL(request.url);
+    if (url.pathname === '/v1/platform/projects') {
+      expect(await request.json()).toEqual({ projectId, title: 'Shop', github: requestId, repositories: ['example/api'] });
+      return Response.json({ data: project });
+    }
+    expect(url.pathname).toBe(path + '/variables/bulk');
+    expect(await request.json()).toEqual({
+      directory: 'api',
+      environments: ['development'],
+      variables: [{ name: 'API_KEY', value: '' }],
+    });
+    return Response.json({ data: [variable], nextSteps: [step] });
+  });
+  const client = PHPSandbox.rest('example', 'https://api.example.test/v1', { fetch });
+  const shop = await client.projects.create({ projectId, title: 'Shop', github: requestId, repositories: ['example/api'] });
+  const result = await shop.env.setMany({ API_KEY: '' }, { directory: 'api' });
+  expect(result).toEqual({ data: [variable], nextSteps: [step] });
+});

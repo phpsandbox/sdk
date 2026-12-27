@@ -12,6 +12,7 @@ const binding = z.object({
     createdAt: z.string().nullable(),
     unlinkedAt: z.string().nullable().optional(),
   }),
+  repositories: z.array(z.string()).optional(),
   effects: z.array(z.literal('network')),
 });
 
@@ -24,11 +25,11 @@ export class ProjectIntegrations {
     return '/projects/' + encodeURIComponent(this.projectId) + '/integrations';
   }
   public async attach(
-    input: { github: IntegrationReference } | { integration: IntegrationReference }
+    input: { github: IntegrationReference; repositories?: string[] } | { integration: IntegrationReference }
   ): Promise<SandboxIntegrationData> {
     const options =
       'github' in input
-        ? { provider: 'github', integration: integrationId(input.github) }
+        ? { provider: 'github', integration: integrationId(input.github), repositories: input.repositories }
         : { integration: integrationId(input.integration) };
     const response = await this.client.post<unknown>(this.path, { ...options, effects: ['network'] });
     return binding.parse(response.data);

@@ -1,4 +1,4 @@
-import type { Action, NotebookInstance } from './index.js';
+import type { NextStep, Action, NotebookInstance } from './index.js';
 import Logs, { type RuntimeLogEntry } from './log.js';
 import Metrics from './metrics.js';
 import Ports from './ports.js';
@@ -35,7 +35,7 @@ export interface RuntimeActions {
   'container.opened-ports': Action<{}, PortInfo[]>;
   'container.resolve-port': Action<{ port: number }, PortInfo>;
   'container.stats': Action<{}, RuntimeStats | null>;
-  'container.set-php': Action<{ version: string }, { version: string }>;
+  'container.set-php': Action<{ version: string }, { version: string; nextSteps?: NextStep[] }>;
   'container.stream-telemetry': Action<{ features: RuntimeTelemetryFeature[] }, void>;
   'container.stop-telemetry': Action<{}, void>;
 }
@@ -100,7 +100,7 @@ export default class Runtime {
     this.ports = new RuntimePorts(new Ports(notebook, telemetry), notebook);
   }
 
-  public setPhpVersion(version: string): Promise<{ version: string }> {
+  public setPhpVersion(version: string): Promise<{ version: string; nextSteps?: NextStep[] }> {
     return this.notebook.invoke('container.set-php', { version });
   }
 }

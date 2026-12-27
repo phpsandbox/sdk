@@ -91,20 +91,37 @@ tip=$(git ls-remote --heads "$2" "refs/heads/$branch")
 tip=\${tip%%[[:space:]]*}
 state=missing
 if [ -n "$tip" ]; then
- state=different
- if [ "$tip" = "$(git rev-parse HEAD)" ]; then state=equal
- elif git cat-file -e "$tip" 2>/dev/null; then
-   if git merge-base --is-ancestor "$tip" HEAD; then state=ahead
-   elif git merge-base --is-ancestor HEAD "$tip"; then state=behind
-   else state=diverged; fi
+ head=$(git rev-parse HEAD)
+ if [ "$tip" = "$head" ]; then state=equal
+ else
+   # Compare an unseen branch in an isolated object store. Never change the working
+   # tree, remote-tracking refs or FETCH_HEAD while inspecting history.
+   state=$(
+     if ! git cat-file -e "$tip" 2>/dev/null; then
+       tmp=$(mktemp -d)
+       trap 'rm -rf -- "$tmp"' EXIT
+       export GIT_ALTERNATE_OBJECT_DIRECTORIES="$(git rev-parse --path-format=absolute --git-path objects)"
+       git init --quiet --bare "$tmp"
+       cd "$tmp"
+       git fetch --quiet --no-tags --no-write-fetch-head --filter=tree:0 "$2" "refs/heads/$branch"
+       git cat-file -e "$tip" || exit 1
+     fi
+     if git merge-base --is-ancestor "$tip" "$head"; then echo ahead
+     elif git merge-base --is-ancestor "$head" "$tip"; then echo behind
+     else echo diverged; fi
+   )
  fi
 fi
 git remote get-url origin >/dev/null 2>&1 || git remote add origin "$2"
+git config --local helfer.unlinked false
 git config "branch.$current.remote" origin
 git config "branch.$current.merge" "refs/heads/$branch"
 printf '%s\\n%s\\n' "$branch" "$state"
 `;
-export const unlinkRepository = checkout + `git remote remove origin`;
+export const unlinkRepository =
+  checkout +
+  `git remote remove origin
+git config --local helfer.unlinked true`;
 
 export async function exportRepository(
   sandbox: NotebookInstance,
@@ -134,6 +151,7 @@ fi
 gh repo create "$2" "$3" >/dev/null
 if [ ! -d .git ]; then git init --quiet -b "$branch"; fi
 git remote add origin "$4"
+git config --local helfer.unlinked false
 if ! git rev-parse --verify HEAD >/dev/null 2>&1 || [ -n "$(git status --porcelain)" ]; then
  git add -A -- . ':!.env' ':!**/.env' ':!database.sqlite' ':!**/database.sqlite'
  git -c user.name=Sandbox -c user.email=export@example.invalid commit --quiet --allow-empty -m 'Export project [skip ci]'

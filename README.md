@@ -150,6 +150,10 @@ console.log(await api.status());
 console.log(await experiment.config.diff());
 ```
 
+For private repositories, pass an existing GitHub integration as `github` in the create request. For an existing project, `project.integrations.attach({ github, repositories: ['example/api'] })` limits credential injection to the listed GitHub paths. Omit the list to use the integration’s existing scope. Creating a new remote requires access to the GitHub repository creation endpoint.
+
+Use `project.repositories.list({ sandbox: experiment })` to see which checkouts are present in that sandbox. A personal API token also preserves project context when you reopen a sandbox with `client.notebook.get(id)`. Choose a directory for Git operations when more than one checkout exists. Use `inDirectory('.')` for the workspace itself.
+
 A fork copies the selected parent and skips bootstrap. `experiment.git.clone('example/tools')` creates a local checkout. Use `{ up: true }` to prepare it or `project.repositories.track('tools', { sandbox: experiment })` to include it in project reviews. Tracking alone never runs setup. Linking an existing remote or exporting to GitHub leaves membership unchanged. Use explicit `api.push()` and `api.pull()` for transfers.
 
 ### Repository setup
@@ -171,7 +175,7 @@ ports:
     primary: true
 ```
 
-Supply secrets through `project.env.set('API_KEY', value, { directory: 'api' })`. Inspect the returned `nextSteps` before restarting. Use `experiment.up('install', { directory: 'api' })` for a single step and `experiment.config.apply({ directory: 'api' })` to apply reviewed configuration changes. A required sandbox restart needs explicit permission. Assign distinct ports to processes that run together.
+Supply secrets through `project.env.set('API_KEY', value, { directory: 'api' })`. Use `project.env.setMany(values, { directory: 'api' })` to import a set of variables in one request. Inspect the returned `nextSteps` before restarting. Use `experiment.up('install', { directory: 'api' })` for a single step and `experiment.config.apply({ directory: 'api' })` to apply reviewed configuration changes. A required sandbox restart needs explicit permission. Assign distinct ports to processes that run together.
 
 ### Review before applying
 

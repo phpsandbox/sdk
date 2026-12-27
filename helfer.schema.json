@@ -87,6 +87,7 @@
       }
     },
     "ports": {
+      "description": "Use each port number once. Run psb config validate to check port numbers across entries and repositories.",
       "type": "array",
       "uniqueItems": true,
       "items": {

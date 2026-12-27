@@ -94,6 +94,16 @@ it('clones the default branch and transfers commits only on explicit push and pu
   git('-C', 'seed', 'pull', '-q', '--ff-only');
   const third = commit('seed', 'third');
   git('-C', 'seed', 'push', '-q');
-  expect(run(transfer, 'api', 'pull')).toBe(third);
-  expect(git('-C', 'api', 'rev-parse', 'HEAD')).toBe(third);
+  expect(run(linkRepository, 'api', remote, 'release')).toBe('release\nbehind');
+  expect(git('-C', 'api', 'rev-parse', 'HEAD')).toBe(second);
+  expect(git('-C', 'api', 'rev-parse', 'origin/release')).toBe(second);
+  run(cloneRepository, 'other', remote);
+  commit('other', 'independent');
+  commit('seed', 'fourth');
+  git('-C', 'seed', 'push', '-q');
+  expect(run(linkRepository, 'other', remote, 'release')).toBe('release\ndiverged');
+  const latest = git('-C', 'seed', 'rev-parse', 'HEAD');
+  expect(latest).not.toBe(third);
+  expect(run(transfer, 'api', 'pull')).toBe(latest);
+  expect(git('-C', 'api', 'rev-parse', 'HEAD')).toBe(latest);
 });

@@ -1,3 +1,4 @@
+import { configSelection } from './config-selection.js';
 import { z } from 'zod';
 import type {
   Client,
@@ -63,8 +64,8 @@ export class NotebookEnvironment {
     this.path = `/notebook/${encodeURIComponent(id)}/secrets`;
   }
 
-  public missing(options: { directory?: string } = {}) {
-    return this.notebook.invoke('env.missing', options);
+  public async missing(options: { directory?: string } = {}) {
+    return this.notebook.invoke('env.missing', await configSelection(this.client, this.notebook.data, options));
   }
 
   public async list(options?: NotebookSecretListOptions): Promise<NotebookSecretData[]> {
