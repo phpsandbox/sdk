@@ -171,6 +171,7 @@ Each `NotebookInstance` exposes service clients:
 - `notebook.terminals` (`Terminals`)
 - `notebook.runtime` (lifecycle, configuration, logs, metrics, and ports)
 - `notebook.config` (`Config`)
+- `notebook.env` (environment changes with follow-up actions)
 - `notebook.secrets` (runtime secrets)
 - `notebook.preview` (preview access and sessions)
 - `notebook.composer` (`Composer`)
@@ -188,6 +189,19 @@ Notes:
 - `notebook.repl.eval()` evaluates PHP without exposing the unsupported `repl.start` action.
 
 ## Common Operations
+
+### Environment changes
+
+Use `notebook.env.set`, `setMany` and `delete` to see which actions remain after a write. The SDK never executes suggested actions. The existing `notebook.secrets` methods retain their original return types.
+
+```ts
+const result = await notebook.env.set('APP_ENV', 'development');
+for (const step of result.nextSteps ?? []) {
+  console.log(step.action, step.target, step.required, step.reason);
+}
+```
+
+An empty array means no action is needed. Older servers may omit `nextSteps`. A `restart_sandbox` action identifies the sandbox to restart when you are ready. Secret values are excluded from the result.
 
 ### Files
 

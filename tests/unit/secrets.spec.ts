@@ -84,3 +84,63 @@ describe('Notebook secrets', () => {
     ]);
   });
 });
+
+describe('Sandbox environment changes', () => {
+  const variable = {
+    uuid: 'secret-1',
+    name: 'API_KEY',
+    type: 'environment_variable',
+    environment: 'development',
+    createdAt: null,
+    updatedAt: null,
+  };
+  const step = {
+    action: 'restart_sandbox',
+    target: 'sandbox-1',
+    required: true,
+    reason: 'Restart to apply the environment.',
+  };
+  function sandbox(response: Response) {
+    const fetch = vi.fn(async () => response);
+    const client = PHPSandbox.rest('token', 'https://api.example.test/v1', { fetch });
+    const instance = client.notebook.open({
+      id: 'sandbox-1',
+      runtimeUrl: 'https://runtime.example.test?ticket=fixture',
+      gitUrl: 'https://git.example.test/sandbox-1.git',
+    });
+    return { instance, fetch };
+  }
+
+  it('returns only metadata and guidance without automatically executing it', async () => {
+    const { instance, fetch } = sandbox(
+      Response.json({
+        data: { ...variable, value: 'sensitive' },
+        nextSteps: [{ ...step, value: 'sensitive' }],
+      })
+    );
+
+    const result = await instance.env.set('API_KEY', 'sensitive');
+
+    expect(result).toEqual({ data: variable, nextSteps: [step] });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('distinguishes confirmed empty follow-up from missing guidance', async () => {
+    const { instance } = sandbox(Response.json({ data: [variable], nextSteps: [] }));
+    const result = await instance.env.setMany({ API_KEY: 'example' });
+    expect(result.nextSteps).toEqual([]);
+  });
+
+  it('accepts a legacy empty delete response', async () => {
+    const { instance } = sandbox(new Response(null, { status: 204 }));
+    expect(await instance.env.delete('API_KEY')).toEqual({ data: null });
+  });
+
+  it('passes through new action names without executing them', async () => {
+    const nextSteps = [{ ...step, action: 'refresh_runtime', required: false }];
+    const { instance, fetch } = sandbox(Response.json({ data: null, nextSteps }));
+    const result = await instance.env.delete('API_KEY');
+    expect(result.nextSteps).toEqual(nextSteps);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
