@@ -233,6 +233,7 @@ export type NotebookInitProgress = NotebookInitProgressMessage &
 
 export type NotebookInitErrorCode =
   | 'GitHubImportCredentialMissing'
+  | 'HostStorageExhausted'
   | 'NotebookDiskQuotaExceeded'
   | 'NotebookNotFound'
   | 'NotebookSetupJsonInvalid'
