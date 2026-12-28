@@ -1,0 +1,3 @@
+up:
+  dependencies: npm ci --no-fund --no-audit
+  build: npm run build
