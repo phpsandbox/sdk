@@ -760,7 +760,9 @@ class ClientImplementation {
 
   private async fetchResponse(request: Request): Promise<Response> {
     try {
-      return await this.fetch(request);
+      // Workers reject native fetch when the SDK client is passed as its receiver.
+      const fetch = this.fetch;
+      return await fetch(request);
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         throw error;

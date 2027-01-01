@@ -28,6 +28,41 @@ console.log(result.stdout.trim());
 await notebook.destroy();
 ```
 
+## Code Mode for AI agents
+
+Use `createPHPSandboxProvider(notebook)` to give an agent file reads, file writes, and command execution in one notebook. The host selects the notebook and keeps the PHPSandbox credential. The agent can run arbitrary commands with the notebook's permissions, including access to its files and environment.
+
+For a Cloudflare Worker using the AI SDK, install `@cloudflare/codemode` and `ai` in the host. Enable `nodejs_compat` and configure a Worker Loader binding named `LOADER`. Register the resulting tool with the agent. [Worker Loader configuration](https://developers.cloudflare.com/workers/runtime-apis/bindings/worker-loader/)
+
+```ts
+import { DynamicWorkerExecutor } from '@cloudflare/codemode';
+import { createCodeTool } from '@cloudflare/codemode/ai';
+import { PHPSandbox } from '@phpsandbox/sdk';
+import { createPHPSandboxProvider } from '@phpsandbox/sdk/codemode';
+
+const client = PHPSandbox.rest(env.PHPSANDBOX_TOKEN);
+const notebook = await client.notebook.get(notebookId);
+const tools = {
+  codemode: createCodeTool({
+    tools: [createPHPSandboxProvider(notebook)],
+    executor: new DynamicWorkerExecutor({ loader: env.LOADER }),
+  }),
+};
+```
+
+Inside a single tool call, the agent can run JavaScript like this. PHP runs in the selected notebook. Only the returned summary and any console logs go back to the model.
+
+```js
+async () => {
+  const manifest = JSON.parse(await sandbox.readText('composer.json'));
+  const { stdout, stderr, exitCode } = await sandbox.exec('php', ['-r', 'echo PHP_VERSION;']);
+  if (exitCode !== 0) {
+    throw new Error(stderr);
+  }
+  return { required: manifest.require?.php, installed: stdout.trim() };
+}
+```
+
 ## Authentication
 
 Sign in to PHPSandbox and open **API keys**. Create a named key and copy it when shown; it cannot be revealed again. API-key access currently requires SDK access to be enabled for your account. Creating or forking notebooks requires an active subscription and available notebook capacity.

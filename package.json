@@ -1,6 +1,6 @@
 {
   "name": "@phpsandbox/sdk",
-  "version": "0.22.1",
+  "version": "0.23.0",
   "description": "The TypeScript SDK for PHPSandbox cloud development environments",
   "keywords": [
     "cloud",
@@ -49,6 +49,11 @@
       "types": "./dist/beacon/index.d.ts",
       "import": "./dist/beacon/index.js",
       "default": "./dist/beacon/index.js"
+    },
+    "./codemode": {
+      "types": "./dist/codemode.d.ts",
+      "import": "./dist/codemode.js",
+      "default": "./dist/codemode.js"
     }
   },
   "scripts": {

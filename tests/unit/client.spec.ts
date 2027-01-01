@@ -27,6 +27,14 @@ function createJsonFetch() {
 }
 
 describe('PHPSandbox', () => {
+  it('calls fetch as a standalone function for Worker compatibility', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ data: [] }));
+    const client = PHPSandbox.rest('token', undefined, { fetch });
+
+    await client.notebook.list();
+    expect(fetch.mock.contexts).toEqual([undefined]);
+  });
+
   it('resolves a product workspace to its compute sandbox through the platform API', async () => {
     const project = { id: '4d463d96-3d50-41c6-8b4c-4dc565ccb201', title: 'Course', sandboxId: 'sandbox-1' };
     const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
