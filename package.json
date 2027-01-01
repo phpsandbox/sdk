@@ -58,7 +58,7 @@
   },
   "scripts": {
     "build": "npm run build:tsc && npm run build:browser",
-    "build:tsc": "tsc",
+    "build:tsc": "tsc && node scripts/build-codemode.mjs",
     "build:browser": "node build.mjs",
     "clean": "rm -rf dist",
     "test": "npm run build:tsc && vitest run --config vitest.config.ts",

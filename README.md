@@ -30,38 +30,60 @@ await notebook.destroy();
 
 ## Code Mode for AI agents
 
-Use `createPHPSandboxProvider(notebook)` to give an agent file reads, file writes, and command execution in one notebook. The host selects the notebook and keeps the PHPSandbox credential. The agent can run arbitrary commands with the notebook's permissions, including access to its files and environment.
+Use the full SDK inside a Cloudflare Code Mode tool. Agent functions can open projects and notebooks, manage Git and services, use terminals, and consume streams through the same JavaScript API as an SDK application. Operations run with the permissions of the credential the host supplies.
 
-For a Cloudflare Worker using the AI SDK, install `@cloudflare/codemode` and `ai` in the host. Enable `nodejs_compat` and configure a Worker Loader binding named `LOADER`. Register the resulting tool with the agent. [Worker Loader configuration](https://developers.cloudflare.com/workers/runtime-apis/bindings/worker-loader/)
+Install `@cloudflare/codemode` and `ai` in your Worker. Enable `nodejs_compat`, configure a Worker Loader binding named `LOADER`, and set `PHPSANDBOX_RUNTIME_ORIGIN` to the HTTPS origin of your trusted PHPSandbox runtime gateway. For a deployment with several gateways, list each trusted origin in `runtimeOrigins`. [Worker Loader configuration](https://developers.cloudflare.com/workers/runtime-apis/bindings/worker-loader/)
 
 ```ts
+import { WorkerEntrypoint } from 'cloudflare:workers';
 import { DynamicWorkerExecutor } from '@cloudflare/codemode';
 import { createCodeTool } from '@cloudflare/codemode/ai';
-import { PHPSandbox } from '@phpsandbox/sdk';
-import { createPHPSandboxProvider } from '@phpsandbox/sdk/codemode';
+import { createPHPSandboxCodeMode, forwardPHPSandboxRequest } from '@phpsandbox/sdk/codemode';
 
-const client = PHPSandbox.rest(env.PHPSANDBOX_TOKEN);
-const notebook = await client.notebook.get(notebookId);
+export class PHPSandboxOutbound extends WorkerEntrypoint<Env> {
+  fetch(request: Request) {
+    return forwardPHPSandboxRequest(request, {
+      token: this.env.PHPSANDBOX_TOKEN,
+      runtimeOrigins: [this.env.PHPSANDBOX_RUNTIME_ORIGIN],
+    });
+  }
+}
+
+// Inside your Worker's request handler, register this tool with the agent.
+const { modules, provider } = createPHPSandboxCodeMode();
 const tools = {
   codemode: createCodeTool({
-    tools: [createPHPSandboxProvider(notebook)],
-    executor: new DynamicWorkerExecutor({ loader: env.LOADER }),
+    tools: [provider],
+    executor: new DynamicWorkerExecutor({
+      loader: env.LOADER,
+      modules,
+      globalOutbound: ctx.exports.PHPSandboxOutbound,
+    }),
   }),
 };
 ```
 
-Inside a single tool call, the agent can run JavaScript like this. PHP runs in the selected notebook. Only the returned summary and any console logs go back to the model.
+Run `wrangler types` after exporting `PHPSandboxOutbound` so TypeScript recognizes the binding on `ctx.exports`.
+
+The agent imports the SDK in its function. Handles, callbacks, and streams stay in that function, so it can return a small result to the model. The `client` export uses REST. The `realtime` export supports WebSocket operations such as interactive terminals. Both clients use the host's credential for the platform API and the notebook's ticket for runtime requests.
 
 ```js
 async () => {
-  const manifest = JSON.parse(await sandbox.readText('composer.json'));
-  const { stdout, stderr, exitCode } = await sandbox.exec('php', ['-r', 'echo PHP_VERSION;']);
-  if (exitCode !== 0) {
-    throw new Error(stderr);
+  const { client } = await import('phpsandbox.js');
+  const notebook = await client.notebook.get('NOTEBOOK_ID');
+  try {
+    const ports = await notebook.ports.list();
+    const { stdout, exitCode } = await notebook.exec('php', ['-r', 'echo PHP_VERSION;']);
+    return { ports, phpVersion: stdout.trim(), exitCode };
+  } finally {
+    notebook.dispose();
   }
-  return { required: manifest.require?.php, installed: stdout.trim() };
 }
 ```
+
+To discover methods, use `await sdk.describe('PHPSandbox')`, then look up a return type such as `NotebookInstance` or `ProjectsApi`. The package generates these declarations from the SDK at build time. The guest module also exports the root package's named exports. App-server APIs require their own provisioned app identity, and the separate Beacon package requires a browser.
+
+For a custom API endpoint, pass the same API base URL to `createPHPSandboxCodeMode(apiUrl)` and to `forwardPHPSandboxRequest` as `apiUrl`. To grant access to a single notebook, pass `createPHPSandboxProvider(notebook)` as the sole tool provider to a default network-isolated executor. That provider exposes `sandbox.readText(path)`, `sandbox.writeText(path, contents)`, and `sandbox.exec(command, args?)`.
 
 ## Authentication
 

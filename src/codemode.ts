@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { NotebookInstance } from './index.js';
+export { createPHPSandboxCodeMode, forwardPHPSandboxRequest, type PHPSandboxOutboundOptions } from './codemode/sdk.js';
 
 const path = z.string().min(1);
 const readArguments = z.tuple([path]);
